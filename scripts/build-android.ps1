@@ -54,11 +54,19 @@ Write-Host "Archived APK: $archive" -ForegroundColor Green
 Write-Host "Current APK:  $(Join-Path $root 'SparkDecision.apk')" -ForegroundColor Green
 
 # If a named version was requested, tag the commit so we can rebuild this exact APK later.
+# Refuse to tag if the working tree has uncommitted changes — otherwise the tag points at a
+# state that doesn't reflect the APK we just built.
 if ($Version) {
     Push-Location $root
     try {
-        & git tag -a "android-$Version" -m "Android APK release: $Version"
-        Write-Host "Git tag created: android-$Version" -ForegroundColor Green
+        $dirty = (& git status --porcelain).Trim()
+        if ($dirty) {
+            Write-Warning "Working tree has uncommitted changes — skipping git tag."
+            Write-Warning "Commit your changes and re-run with -Version $Version to tag."
+        } else {
+            & git tag -a "android-$Version" -m "Android APK release: $Version"
+            Write-Host "Git tag created: android-$Version" -ForegroundColor Green
+        }
     } finally {
         Pop-Location
     }
