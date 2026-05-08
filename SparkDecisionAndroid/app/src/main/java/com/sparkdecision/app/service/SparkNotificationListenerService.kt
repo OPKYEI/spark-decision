@@ -60,6 +60,11 @@ class SparkNotificationListenerService : NotificationListenerService() {
         val settings = SettingsStore.get(applicationContext).current()
         if (!settings.backgroundAlertsEnabled) return
 
+        // Skip the nudge / auto-open path if Spark is already in the foreground — user is
+        // staring at the offer, the accessibility service will post the verdict, and a
+        // separate nudge is just noise.
+        if (SparkPresenceTracker.isSparkInForeground()) return
+
         if (settings.autoOpenSpark && !SparkPresenceTracker.userRecentlyLeftSpark()) {
             launchSpark(pkg)
         } else {

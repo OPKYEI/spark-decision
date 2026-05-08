@@ -135,6 +135,10 @@ class SparkAccessibilityService : AccessibilityService() {
             it.contains("spark", ignoreCase = true) || it.contains("walmart", ignoreCase = true)
         } == true
 
+        // Inform the global tracker so the notification listener can skip its nudge when
+        // Spark is *already* the foreground app — nudging is only useful when you're elsewhere.
+        SparkPresenceTracker.setForegroundIsSpark(looksLikeSpark)
+
         if (!looksLikeSpark && priorWasSpark) {
             // User left Spark for another app. Mark this so the notification listener won't
             // auto-launch Spark right away.

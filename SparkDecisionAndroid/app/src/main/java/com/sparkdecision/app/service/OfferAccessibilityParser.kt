@@ -8,29 +8,25 @@ import com.sparkdecision.app.ocr.ParsedOffer
  *
  * Strategy:
  *   1. Find every ACCEPT button. Each one anchors one offer card.
- *   2. Walk up its parents until the subtree contains a "$X.XX" amount.
- *   3. Inside that subtree, locate the canonical "X stops · X.X miles · XX mins" line and
- *      pull stops/miles/minutes out *only* from that single label — never from elsewhere in
- *      the tree. Spark's offer screen has unrelated time strings (countdown timer, push
- *      notification age, "9m ago" stamps) that previously poisoned the minutes value.
- *   4. Pay + order type + apartment chip can come from anywhere in the card.
+ *   2. Walk up its parents until the subtree contains a "$X.XX" amount — that's the card root.
+ *   3. Collect every text node in that subtree, regex-extract pay/stops/miles/min/order
+ *      independently from the joined text. Spark sometimes splits the route line into
+ *      separate accessibility nodes ("2 stops", "5.6 miles", "16 mins"), so we look up each
+ *      field independently rather than requiring a single-line route match.
  *
- * If no ACCEPT button is found we fall back to scanning the whole tree for one route line.
+ * Field-specific regex requirements (the suffix words "stops", "miles"/"mi", "min/mins")
+ * keep us from picking up unrelated numbers like notification timestamps ("3m") or
+ * countdown timers ("0:50").
+ *
+ * If no ACCEPT button is found we fall back to scanning the whole window — covers preview
+ * screens that don't render per-card buttons.
  */
 object OfferAccessibilityParser {
 
     private val PAY = Regex("""\$\s*(\d{1,3}(?:[.,]\d{1,2})?)""")
-
-    /**
-     * The defining route line: stops · miles · minutes, in any common separator.
-     * Captures: 1=stops, 2=miles, 3=minutes. Stops/miles/mins must all appear together on
-     * a single text node (which Spark renders them as) — not stitched together from
-     * disparate labels.
-     */
-    private val ROUTE_LINE = Regex(
-        """(\d+)\s*stops?\s*[•·\-–—]?\s*(\d+(?:\.\d+)?)\s*mi(?:les)?\s*[•·\-–—]?\s*(\d+)\s*min""",
-        RegexOption.IGNORE_CASE,
-    )
+    private val STOPS = Regex("""(\d+)\s*stops?\b""", RegexOption.IGNORE_CASE)
+    private val MILES = Regex("""(\d+(?:\.\d+)?)\s*mi(?:les)?\b""", RegexOption.IGNORE_CASE)
+    private val MINUTES = Regex("""(\d+)\s*min(?:ute)?s?\b""", RegexOption.IGNORE_CASE)
 
     private val ORDER_TYPES = listOf(
         "Express Shopping", "Shopping", "Curbside", "Express", "Delivery"
@@ -75,20 +71,13 @@ object OfferAccessibilityParser {
         needle: String,
         out: MutableList<AccessibilityNodeInfo>,
     ) {
-        val txt = (node.text?.toString().orEmpty() + " " + node.contentDescription?.toString().orEmpty())
-            .lowercase()
+        val txt = (node.text?.toString().orEmpty() + " " +
+            node.contentDescription?.toString().orEmpty()).lowercase()
         if (txt.contains(needle)) out += node
         for (i in 0 until node.childCount) {
             val child = node.getChild(i) ?: continue
             collectByText(child, needle, out)
         }
-    }
-
-    /** Returns every distinct text/content-description string in the subtree, one per node. */
-    private fun collectLabelLines(node: AccessibilityNodeInfo): List<String> {
-        val out = mutableListOf<String>()
-        walk(node) { out += it }
-        return out
     }
 
     private fun collectAllText(node: AccessibilityNodeInfo): String {
@@ -107,22 +96,19 @@ object OfferAccessibilityParser {
     }
 
     /**
-     * Extract a card. Requires the strict route line — without it we don't have enough
-     * signal to call this an offer card.
+     * Extract a card. Confidence gate: require pay AND (miles OR minutes) — not all four.
+     * Without that minimum, this is probably random app chrome.
      */
     private fun extract(cardRoot: AccessibilityNodeInfo): ParsedOffer? {
-        val lines = collectLabelLines(cardRoot)
-        val joined = lines.joinToString("\n")
+        val raw = collectAllText(cardRoot)
+        val pay = PAY.find(raw)?.groupValues?.get(1)?.replace(",", ".")?.toDoubleOrNull()
+        val stops = STOPS.find(raw)?.groupValues?.get(1)?.toIntOrNull()
+        val miles = MILES.find(raw)?.groupValues?.get(1)?.toDoubleOrNull()
+        val minutes = MINUTES.find(raw)?.groupValues?.get(1)?.toIntOrNull()
+        val orderType = ORDER_TYPES.firstOrNull { raw.contains(it, ignoreCase = true) }
 
-        val routeMatch = ROUTE_LINE.find(joined) ?: return null
-        val stops = routeMatch.groupValues[1].toIntOrNull() ?: return null
-        val miles = routeMatch.groupValues[2].toDoubleOrNull() ?: return null
-        val minutes = routeMatch.groupValues[3].toIntOrNull() ?: return null
-
-        val pay = PAY.find(joined)?.groupValues?.get(1)?.replace(",", ".")?.toDoubleOrNull()
-            ?: return null
-
-        val orderType = ORDER_TYPES.firstOrNull { joined.contains(it, ignoreCase = true) }
+        if (pay == null) return null
+        if (miles == null && minutes == null) return null
 
         return ParsedOffer(
             pay = pay,
@@ -130,7 +116,7 @@ object OfferAccessibilityParser {
             miles = miles,
             minutes = minutes,
             orderType = orderType,
-            rawText = joined.take(2000),
+            rawText = raw.take(2000),
         )
     }
 }
