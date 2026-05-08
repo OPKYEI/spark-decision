@@ -1,0 +1,726 @@
+/* ===== Theme tokens ===== */
+:root {
+  /* Surfaces */
+  --bg: #0B0F19;
+  --surface: #121826;
+  --surface-2: #1E2535;
+  --surface-3: #2A3142;
+
+  /* Foregrounds */
+  --on-bg: #E8ECF2;
+  --on-surface: #E8ECF2;
+  --on-muted: #C1C8D6;
+  --on-faint: #8A93A6;
+
+  /* Accents */
+  --primary: #7CD9A1;
+  --on-primary: #003918;
+  --primary-container: #0E5230;
+  --on-primary-container: #B6F0CA;
+
+  --warn: #FFB871;
+  --warn-bg: #6B3A00;
+  --on-warn-bg: #FFD691;
+
+  --reject: #FFB4AB;
+  --reject-bg: #7A1306;
+  --on-reject-bg: #FFC8C2;
+
+  --review-bg: #2A3142;
+  --on-review-bg: #D1D5DB;
+
+  --best: #7CD9A1;
+  --best-on: #003918;
+
+  --outline: #3D4759;
+  --outline-soft: #2A3142;
+
+  --shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 4px 12px rgba(0, 0, 0, 0.25);
+
+  /* Spacing */
+  --pad: 16px;
+  --radius-card: 20px;
+  --radius-tile: 14px;
+  --radius-pill: 999px;
+
+  /* iOS safe-area aliases */
+  --sa-top: env(safe-area-inset-top, 0px);
+  --sa-bottom: env(safe-area-inset-bottom, 0px);
+  --sa-left: env(safe-area-inset-left, 0px);
+  --sa-right: env(safe-area-inset-right, 0px);
+}
+
+/* Light mode override — uses Material 3 light family. */
+@media (prefers-color-scheme: light) {
+  :root {
+    --bg: #F7F8FA;
+    --surface: #FFFFFF;
+    --surface-2: #EEF1F4;
+    --surface-3: #E5E8EE;
+
+    --on-bg: #0B1220;
+    --on-surface: #0B1220;
+    --on-muted: #455065;
+    --on-faint: #6B7280;
+
+    --primary: #0B6A3A;
+    --on-primary: #FFFFFF;
+    --primary-container: #CFF6DA;
+    --on-primary-container: #062A17;
+
+    --warn: #B45309;
+    --warn-bg: #FEF3C7;
+    --on-warn-bg: #6E3A00;
+
+    --reject: #B42318;
+    --reject-bg: #FEE4E2;
+    --on-reject-bg: #7A1306;
+
+    --review-bg: #E5E7EB;
+    --on-review-bg: #374151;
+
+    --best: #0B6A3A;
+    --best-on: #FFFFFF;
+
+    --outline: #D0D5DD;
+    --outline-soft: #EEF1F4;
+  }
+}
+
+/* ===== Reset ===== */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+}
+
+body {
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto,
+    "Helvetica Neue", Arial, sans-serif;
+  background: var(--bg);
+  color: var(--on-bg);
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+  font-size: 16px;
+  line-height: 1.4;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  background: none;
+  border: 0;
+  cursor: pointer;
+  -webkit-appearance: none;
+}
+
+a {
+  color: var(--primary);
+}
+
+/* ===== App shell ===== */
+.app {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+  min-height: 100dvh;
+  padding-top: var(--sa-top);
+  padding-left: var(--sa-left);
+  padding-right: var(--sa-right);
+}
+
+.app-content {
+  flex: 1 1 auto;
+  /* Reserve enough room above the fixed bottom nav. */
+  padding-bottom: calc(72px + var(--sa-bottom) + 12px);
+}
+
+.screen {
+  padding: var(--pad);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.screen h1 {
+  font-size: 26px;
+  margin: 6px 0 2px;
+  font-weight: 700;
+}
+
+.screen .subtitle {
+  color: var(--on-muted);
+  font-size: 14px;
+  margin: 0 0 6px;
+}
+
+/* ===== Cards ===== */
+.card {
+  background: var(--surface);
+  border-radius: var(--radius-card);
+  padding: var(--pad);
+  box-shadow: var(--shadow);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.card.tight {
+  gap: 10px;
+  padding: 14px 16px;
+}
+
+.card.muted {
+  background: var(--surface-2);
+  box-shadow: none;
+}
+
+.divider {
+  height: 1px;
+  background: var(--outline-soft);
+  margin: 4px 0;
+}
+
+/* ===== Typography helpers ===== */
+.headline-money {
+  font-size: 36px;
+  font-weight: 800;
+  line-height: 1.1;
+}
+
+.label {
+  font-size: 12px;
+  color: var(--on-faint);
+  font-weight: 600;
+  text-transform: none;
+  letter-spacing: 0.01em;
+}
+
+.value {
+  font-size: 17px;
+  font-weight: 600;
+}
+
+.row-between {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+/* ===== Buttons ===== */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border-radius: 14px;
+  padding: 12px 14px;
+  font-weight: 600;
+  font-size: 15px;
+  min-height: 44px;
+  border: 1px solid transparent;
+  user-select: none;
+  white-space: nowrap;
+  transition: opacity 0.15s ease;
+}
+
+.btn:active {
+  opacity: 0.85;
+}
+
+.btn:disabled {
+  opacity: 0.5;
+  pointer-events: none;
+}
+
+.btn.primary {
+  background: var(--primary);
+  color: var(--on-primary);
+}
+
+.btn.tonal {
+  background: var(--primary-container);
+  color: var(--on-primary-container);
+}
+
+.btn.outlined {
+  background: transparent;
+  color: var(--on-bg);
+  border-color: var(--outline);
+}
+
+.btn.danger {
+  background: var(--reject-bg);
+  color: var(--on-reject-bg);
+}
+
+.btn.ghost {
+  background: transparent;
+  color: var(--on-bg);
+}
+
+.btn.full {
+  width: 100%;
+}
+
+.btn-row {
+  display: flex;
+  gap: 8px;
+}
+
+.btn-row > .btn {
+  flex: 1 1 0;
+}
+
+.icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 12px;
+  width: 44px;
+  height: 44px;
+  border: 1px solid var(--outline);
+  color: var(--on-bg);
+  background: transparent;
+}
+
+.icon-btn:active {
+  opacity: 0.85;
+}
+
+/* ===== Pills / chips ===== */
+.pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 12px;
+  border-radius: var(--radius-pill);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.pill.accept { background: var(--primary-container); color: var(--on-primary-container); }
+.pill.maybe  { background: var(--warn-bg); color: var(--on-warn-bg); }
+.pill.reject { background: var(--reject-bg); color: var(--on-reject-bg); }
+.pill.review { background: var(--review-bg); color: var(--on-review-bg); }
+.pill.best   { background: var(--best); color: var(--best-on); padding: 3px 10px; font-weight: 800; }
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: var(--radius-pill);
+  font-size: 12px;
+  font-weight: 600;
+  background: var(--surface-3);
+  color: var(--on-muted);
+  border: 0;
+  white-space: nowrap;
+}
+
+.chip.good { background: var(--primary-container); color: var(--on-primary-container); }
+.chip.warn { background: var(--warn-bg); color: var(--on-warn-bg); }
+
+.chip.toggle {
+  cursor: pointer;
+  transition: background 0.12s ease;
+}
+.chip.toggle.on {
+  background: var(--primary);
+  color: var(--on-primary);
+}
+
+.chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+/* ===== Form controls ===== */
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.field label {
+  font-size: 12px;
+  color: var(--on-faint);
+  font-weight: 600;
+}
+
+.field input,
+.field textarea,
+.field select {
+  background: var(--surface-2);
+  color: var(--on-surface);
+  border: 1px solid var(--outline);
+  border-radius: 12px;
+  padding: 12px 14px;
+  font-size: 16px;
+  width: 100%;
+  min-height: 44px;
+  outline: none;
+  transition: border-color 0.12s ease;
+}
+
+.field textarea {
+  resize: vertical;
+  min-height: 80px;
+}
+
+.field input:focus,
+.field textarea:focus,
+.field select:focus {
+  border-color: var(--primary);
+}
+
+/* iOS Safari sometimes shows a blue ring on focus we don't want */
+.field input:-webkit-autofill {
+  -webkit-text-fill-color: var(--on-surface);
+  -webkit-box-shadow: 0 0 0 1000px var(--surface-2) inset;
+}
+
+.field-row {
+  display: flex;
+  gap: 10px;
+}
+
+.toggle-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: var(--surface-2);
+  border-radius: 12px;
+  padding: 10px 14px;
+  min-height: 48px;
+  gap: 10px;
+}
+
+.toggle-row .label-text {
+  font-size: 15px;
+}
+
+/* iOS-style switch */
+.switch {
+  position: relative;
+  width: 50px;
+  height: 30px;
+  flex-shrink: 0;
+}
+
+.switch input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+}
+
+.switch-track {
+  position: absolute;
+  inset: 0;
+  border-radius: 999px;
+  background: var(--surface-3);
+  transition: background 0.2s ease;
+}
+
+.switch-thumb {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  background: #fff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
+  transition: transform 0.2s ease;
+}
+
+.switch input:checked + .switch-track {
+  background: var(--primary);
+}
+
+.switch input:checked + .switch-track + .switch-thumb {
+  transform: translateX(20px);
+}
+
+/* ===== Bottom nav ===== */
+.bottom-nav {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: var(--surface);
+  border-top: 1px solid var(--outline-soft);
+  padding-bottom: var(--sa-bottom);
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  z-index: 50;
+}
+
+.bottom-nav button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  height: 56px;
+  color: var(--on-faint);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.bottom-nav button.active {
+  color: var(--primary);
+}
+
+.bottom-nav .nav-icon {
+  font-size: 22px;
+  line-height: 1;
+}
+
+/* ===== Decision block ===== */
+.decision-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.decision-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.metrics-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px 16px;
+}
+
+.metric .label {
+  display: block;
+  margin-bottom: 2px;
+}
+
+.metric .value {
+  display: block;
+}
+
+/* ===== Allocation bar ===== */
+.alloc-bar {
+  display: flex;
+  width: 100%;
+  height: 14px;
+  border-radius: 7px;
+  overflow: hidden;
+  background: var(--surface-2);
+}
+
+.alloc-bar > div {
+  height: 100%;
+}
+
+.alloc-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+}
+
+.alloc-swatch {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  flex-shrink: 0;
+}
+
+.alloc-line .label {
+  flex: 1;
+  font-size: 14px;
+  color: var(--on-bg);
+}
+
+.alloc-line.emph .value {
+  font-size: 17px;
+  font-weight: 700;
+}
+
+/* ===== Banner ===== */
+.banner {
+  background: var(--surface-2);
+  color: var(--on-muted);
+  padding: 10px 14px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+  border-bottom: 1px solid var(--outline-soft);
+}
+
+.banner button {
+  margin-left: auto;
+  color: var(--on-faint);
+  padding: 4px 8px;
+}
+
+/* ===== Sheets / modals ===== */
+.sheet-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.5);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  z-index: 100;
+  padding: 16px;
+}
+
+.sheet {
+  background: var(--surface);
+  border-radius: 22px 22px 0 0;
+  padding: 16px;
+  padding-bottom: calc(16px + var(--sa-bottom));
+  width: 100%;
+  max-width: 640px;
+  max-height: 92vh;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  box-shadow: 0 -8px 32px rgba(0, 0, 0, 0.45);
+}
+
+.sheet h2 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 700;
+}
+
+.sheet-actions {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+}
+
+/* ===== Filter chips ===== */
+.filter-row {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding-bottom: 4px;
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.filter-row::-webkit-scrollbar {
+  display: none;
+}
+
+.filter-row .chip {
+  padding: 6px 12px;
+  background: var(--surface-2);
+  cursor: pointer;
+}
+
+.filter-row .chip.on {
+  background: var(--primary);
+  color: var(--on-primary);
+}
+
+/* ===== Period segmented control ===== */
+.segmented {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  background: var(--surface-2);
+  border-radius: 12px;
+  padding: 4px;
+  gap: 4px;
+}
+
+.segmented button {
+  padding: 8px;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--on-muted);
+}
+
+.segmented button.on {
+  background: var(--primary);
+  color: var(--on-primary);
+}
+
+/* ===== Best card border ===== */
+.card.best {
+  border: 2px solid var(--best);
+}
+
+/* ===== Empty state ===== */
+.empty {
+  background: var(--surface-2);
+  border-radius: var(--radius-card);
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.empty .empty-title {
+  font-weight: 700;
+  font-size: 16px;
+}
+
+.empty .empty-body {
+  color: var(--on-muted);
+  font-size: 14px;
+}
+
+/* Snackbar/toast */
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: calc(var(--sa-bottom) + 80px);
+  transform: translateX(-50%);
+  background: rgba(0, 0, 0, 0.85);
+  color: #fff;
+  padding: 10px 16px;
+  border-radius: 12px;
+  font-size: 13px;
+  z-index: 200;
+  pointer-events: none;
+  animation: toast-fade 2.4s ease forwards;
+}
+
+@keyframes toast-fade {
+  0% { opacity: 0; transform: translate(-50%, 8px); }
+  10%, 80% { opacity: 1; transform: translate(-50%, 0); }
+  100% { opacity: 0; transform: translate(-50%, 0); }
+}
+
+/* Hide native number input spinners on iOS/desktop */
+input[type="number"]::-webkit-outer-spin-button,
+input[type="number"]::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+input[type="number"] {
+  -moz-appearance: textfield;
+}

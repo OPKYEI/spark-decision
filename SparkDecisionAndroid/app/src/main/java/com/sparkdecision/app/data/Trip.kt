@@ -1,0 +1,41 @@
+package com.sparkdecision.app.data
+
+import androidx.room.Entity
+import androidx.room.PrimaryKey
+
+@Entity(tableName = "trips")
+data class Trip(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+
+    // What Spark showed at offer time
+    val pay: Double,
+    val shownMiles: Double,
+    val shownMinutes: Int,
+    val stops: Int,
+    val orderType: String,
+
+    // Trip lifecycle
+    val startTimestamp: Long,
+    val endTimestamp: Long,
+    val odometerStart: Double?,
+    val odometerEnd: Double?,
+
+    // Captured at trip end
+    val gasPricePerGallon: Double,
+    val decisionScore: Int,
+    val worthIt: Boolean,
+    val notes: String,
+) {
+    val actualMinutes: Int
+        get() = ((endTimestamp - startTimestamp) / 60_000L).toInt().coerceAtLeast(0)
+
+    val actualMiles: Double?
+        get() = if (odometerStart != null && odometerEnd != null && odometerEnd >= odometerStart)
+            odometerEnd - odometerStart else null
+
+    val payPerHour: Double
+        get() = if (actualMinutes > 0) pay / (actualMinutes / 60.0) else 0.0
+
+    val payPerActualMile: Double?
+        get() = actualMiles?.let { if (it > 0) pay / it else null }
+}

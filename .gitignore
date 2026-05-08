@@ -1,0 +1,43 @@
+# ===== Android =====
+# Build outputs are ~60MB each — never commit.
+SparkDecisionAndroid/.gradle/
+SparkDecisionAndroid/.idea/
+SparkDecisionAndroid/build/
+SparkDecisionAndroid/app/build/
+SparkDecisionAndroid/local.properties
+SparkDecisionAndroid/app/release/
+SparkDecisionAndroid/captures/
+SparkDecisionAndroid/build.log
+*.iml
+
+# Keep the final APKs under a versioned releases/ folder, not committed otherwise.
+SparkDecision-debug.apk
+
+# ===== iOS =====
+SparkDecisionIOS/build/
+SparkDecisionIOS/DerivedData/
+SparkDecisionIOS/*.xcodeproj/
+SparkDecisionIOS/*.xcworkspace/
+SparkDecisionIOS/.swiftpm/
+SparkDecisionIOS/Pods/
+SparkDecisionIOS/Podfile.lock
+
+# ===== Web / PWA =====
+spark-decision-web/node_modules/
+spark-decision-web/dist/
+spark-decision-web/dist-ssr/
+spark-decision-web/.vite/
+spark-decision-web/dev.log
+spark-decision-web/build.log
+spark-decision-web/tools/*.class
+
+# ===== System =====
+.DS_Store
+Thumbs.db
+*.local
+.env
+.env.local
+
+# Original starting artifact — keep
+!spark_offer_decision.html
+!Spark Driver Decision App.zip

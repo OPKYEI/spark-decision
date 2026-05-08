@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Themed-icon monochrome layer. Used by Pixel themed icons (API 33+) — the system tints this
+  drawable to match the user's Material You theme, so we render every shape in white and let
+  the system pick the color. Keep silhouette identical to the foreground so users see the same
+  icon whether themed icons are on or off.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M32,60 h12 v18 h-12 z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M48,50 h12 v28 h-12 z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M64,40 h12 v38 h-12 z" />
+    <path
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="10"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:fillColor="#00000000"
+        android:pathData="M24,52 L40,68 L80,26" />
+</vector>

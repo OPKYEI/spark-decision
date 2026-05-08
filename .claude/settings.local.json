@@ -1,0 +1,15 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(unzip -l \"Spark Driver Decision App.zip\")",
+      "Bash(unzip -o \"Spark Driver Decision App.zip\" -d .)",
+      "Read(//c/AndroidSdk//**)",
+      "Read(//c/AndroidSdk/platforms/android-35/**)",
+      "Read(//c/AndroidSdk/build-tools/35.0.0/**)",
+      "Bash(git init *)",
+      "Bash(git config *)",
+      "Bash(git add *)",
+      "Bash(git commit *)"
+    ]
+  }
+}

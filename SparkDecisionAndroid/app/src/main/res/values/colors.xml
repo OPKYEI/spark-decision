@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Launcher icon palette. Charcoal background = matches the app's dark surface;
+         mint accent = same green family as the in-app accept/best signals. -->
+    <color name="ic_launcher_background">#0B0F19</color>
+    <color name="ic_launcher_bar">#E8ECF2</color>
+    <color name="ic_launcher_check">#7CD9A1</color>
+</resources>

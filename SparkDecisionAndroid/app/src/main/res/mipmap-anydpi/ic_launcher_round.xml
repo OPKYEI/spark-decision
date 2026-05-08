@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Round launcher icon for API 24-25. Same content as ic_launcher.xml but with a circular
+  background path so the icon renders cleanly on launchers that request the round variant
+  without applying their own mask.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Circular background, radius 54dp from center -->
+    <path
+        android:fillColor="@color/ic_launcher_background"
+        android:pathData="M54,0 a54,54 0 1,0 0.01,0 z" />
+
+    <path
+        android:fillColor="@color/ic_launcher_bar"
+        android:pathData="M32,60 h12 v18 h-12 z" />
+    <path
+        android:fillColor="@color/ic_launcher_bar"
+        android:pathData="M48,50 h12 v28 h-12 z" />
+    <path
+        android:fillColor="@color/ic_launcher_bar"
+        android:pathData="M64,40 h12 v38 h-12 z" />
+    <path
+        android:strokeColor="@color/ic_launcher_check"
+        android:strokeWidth="10"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:fillColor="#00000000"
+        android:pathData="M24,52 L40,68 L80,26" />
+</vector>

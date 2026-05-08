@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Configuration for SparkAccessibilityService.
+
+  We watch *all* packages because Spark's package name has changed in the past and may again.
+  The service itself filters incoming events by content signature ($X.XX + stops/miles/mins +
+  ACCEPT button), so non-Spark windows pass through cheaply.
+
+  Notification access (FLAG_INCLUDE_NOT_IMPORTANT_VIEWS, FLAG_RETRIEVE_INTERACTIVE_WINDOWS) is
+  required to read text out of Spark's offer card — Spark sometimes renders the price label
+  with importantForAccessibility set conservatively.
+-->
+<accessibility-service
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    android:accessibilityEventTypes="typeWindowStateChanged|typeWindowContentChanged|typeViewClicked"
+    android:accessibilityFeedbackType="feedbackGeneric"
+    android:accessibilityFlags="flagDefault|flagIncludeNotImportantViews|flagRetrieveInteractiveWindows"
+    android:canRetrieveWindowContent="true"
+    android:notificationTimeout="200"
+    android:description="@string/accessibility_service_description" />

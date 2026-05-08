@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Spark Decision</string>
+    <string name="accessibility_service_description">
+        Reads pay / miles / minutes / stops directly from the Spark Driver offer screen so
+        Spark Decision can evaluate it instantly without typing. Reading only — never taps,
+        never accepts. You can disable this anytime in Android Settings.
+    </string>
+    <string name="notif_channel_captures">Auto-captured offers</string>
+    <string name="notif_channel_captures_desc">High-priority verdicts from offers detected in the Spark app.</string>
+</resources>
