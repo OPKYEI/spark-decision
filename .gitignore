@@ -10,8 +10,10 @@ SparkDecisionAndroid/captures/
 SparkDecisionAndroid/build.log
 *.iml
 
-# Keep the final APKs under a versioned releases/ folder, not committed otherwise.
+# APKs live in releases/ locally and on GitHub Releases — not committed to git.
 SparkDecision-debug.apk
+SparkDecision.apk
+releases/*.apk
 
 # ===== iOS =====
 SparkDecisionIOS/build/
