@@ -36,6 +36,12 @@ class SparkAccessibilityService : AccessibilityService() {
     @Volatile private var lastForegroundPackage: String? = null
     /** Most recent ACCEPT-rated capture, used by the accept-click handler to start a Trip. */
     @Volatile private var lastAcceptCapture: AcceptCapture? = null
+    /** Most recent offer signature we posted a verdict for, used to detect new-offer transitions. */
+    @Volatile private var lastDetectedSignature: String? = null
+    /** Most recent snooze key we used, so we can clear the right entry on accept/reject. */
+    @Volatile private var lastSnoozeKey: String? = null
+    /** Job that fires the "user left Spark" handlers after a 2-second debounce. */
+    @Volatile private var leaveDebounceJob: kotlinx.coroutines.Job? = null
     private lateinit var snooze: SnoozeStore
 
     private data class AcceptCapture(
@@ -104,7 +110,18 @@ class SparkAccessibilityService : AccessibilityService() {
         val isReject = "reject" in text
         if (!isAccept && !isReject) return
 
+        // Cancel verdict notifications immediately — user has decided.
         OfferNotifier.cancelAll(applicationContext)
+
+        // Clear the snooze entry for whatever offer we last posted, so a brand-new offer
+        // arriving in the same Spark session can fire (otherwise we'd suppress it as a
+        // perceived dup of the just-accepted one).
+        val key = lastSnoozeKey
+        if (key != null) {
+            snooze.mark(key, 0L) // mark as expired immediately
+            lastSnoozeKey = null
+        }
+        lastDetectedSignature = null
 
         if (!isAccept) return
         val ctx = applicationContext
@@ -131,19 +148,35 @@ class SparkAccessibilityService : AccessibilityService() {
     private fun handleWindowState(pkg: String) {
         val looksLikeSpark = pkg.contains("spark", ignoreCase = true) ||
             pkg.contains("walmart", ignoreCase = true)
-        val priorWasSpark = lastForegroundPackage?.let {
-            it.contains("spark", ignoreCase = true) || it.contains("walmart", ignoreCase = true)
-        } == true
 
         // Inform the global tracker so the notification listener can skip its nudge when
         // Spark is *already* the foreground app — nudging is only useful when you're elsewhere.
         SparkPresenceTracker.setForegroundIsSpark(looksLikeSpark)
 
-        if (!looksLikeSpark && priorWasSpark) {
-            // User left Spark for another app. Mark this so the notification listener won't
-            // auto-launch Spark right away.
-            SparkPresenceTracker.markLeftSpark()
-            OfferNotifier.cancelAll(applicationContext)
+        // **Don't** cancel notifications here. Cancelling on every window-state change kills
+        // the verdict the moment the user pulls down the notification panel or peeks at the
+        // app switcher — both common during use. Real "left Spark" detection happens with a
+        // 2-second debounce: if foreground stays non-Spark long enough, we then mark + cancel.
+        if (looksLikeSpark) {
+            leaveDebounceJob?.cancel()
+            leaveDebounceJob = null
+        } else if (lastForegroundPackage?.let {
+                it.contains("spark", ignoreCase = true) || it.contains("walmart", ignoreCase = true)
+            } == true) {
+            // Just left Spark for some non-Spark window. Wait 2s; if we're still not in Spark,
+            // commit to "user left" semantics. Pulldowns / app-switcher peeks usually return
+            // to Spark within that window.
+            leaveDebounceJob?.cancel()
+            leaveDebounceJob = scope.launch {
+                kotlinx.coroutines.delay(LEAVE_DEBOUNCE_MS)
+                if (!SparkPresenceTracker.isSparkInForeground()) {
+                    SparkPresenceTracker.markLeftSpark()
+                    OfferNotifier.cancelAll(applicationContext)
+                    // Also clear in-memory snooze tracking — the next Spark return is treated
+                    // as a fresh session, no stale dedupe.
+                    lastDetectedSignature = null
+                }
+            }
         }
         lastForegroundPackage = pkg
     }
@@ -160,6 +193,16 @@ class SparkAccessibilityService : AccessibilityService() {
         val orderType = offer.orderType.orEmpty()
 
         val key = snooze.keyFor(pay, miles, stops, orderType)
+
+        // If we're seeing a NEW signature different from the last verdict, clear the prior
+        // snooze immediately. This handles Spark transitioning to a new offer faster than
+        // our 90-second TTL — the new offer should fire even if the old one's snooze is
+        // technically still active.
+        val priorSig = lastDetectedSignature
+        if (priorSig != null && priorSig != key) {
+            lastSnoozeKey?.let { snooze.mark(it, 0L) }
+        }
+
         if (snooze.isActive(key)) return
 
         val isShopping = orderType.contains("Shopping", ignoreCase = true)
@@ -204,6 +247,8 @@ class SparkAccessibilityService : AccessibilityService() {
         runCatching { dao.insert(captured) }
 
         snooze.mark(key, REPOST_SUPPRESS_MS)
+        lastSnoozeKey = key
+        lastDetectedSignature = key
 
         OfferNotifier.post(applicationContext, offer, metrics, score, snoozeKey = key)
     }
@@ -283,5 +328,7 @@ class SparkAccessibilityService : AccessibilityService() {
         private const val TAG = "SparkA11yService"
         private const val DEBOUNCE_MS = 350L
         private const val REPOST_SUPPRESS_MS = 90_000L
+        /** How long the foreground must stay non-Spark before we treat it as "user left". */
+        private const val LEAVE_DEBOUNCE_MS = 2_000L
     }
 }
