@@ -40,6 +40,12 @@ Thumbs.db
 .env
 .env.local
 
+# Claude Code session state — local-only.
+.claude/
+
+# One-off zip exports / scratch archives — keep them out of the repo + tags.
+*.zip
+
 # Original starting artifact — keep
 !spark_offer_decision.html
 !Spark Driver Decision App.zip
