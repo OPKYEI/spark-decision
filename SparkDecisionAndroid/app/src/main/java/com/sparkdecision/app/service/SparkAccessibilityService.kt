@@ -195,20 +195,18 @@ class SparkAccessibilityService : AccessibilityService() {
         val pay = offer.pay ?: return
         val miles = offer.miles ?: return
         val minutes = offer.minutes ?: return
+        // Defensive: parser should have already filtered, but guard against stale callers.
+        if (pay <= 0.0 || miles <= 0.0 || minutes <= 0) return
         val stops = offer.stops ?: 1
         val orderType = offer.orderType.orEmpty()
 
         val key = snooze.keyFor(pay, miles, stops, orderType)
 
-        // If we're seeing a NEW signature different from the last verdict, clear the prior
-        // snooze immediately. This handles Spark transitioning to a new offer faster than
-        // our 90-second TTL — the new offer should fire even if the old one's snooze is
-        // technically still active.
-        val priorSig = lastDetectedSignature
-        if (priorSig != null && priorSig != key) {
-            lastSnoozeKey?.let { snooze.mark(it, 0L) }
-        }
-
+        // Single source of truth for "have we already handled this offer recently": the
+        // SnoozeStore. Don't pre-clear it on signature changes — that was creating duplicate
+        // notifications when parser values drifted between renders of the same Spark card.
+        // The accept/reject click handler already clears the snooze on user action; the
+        // 90-second TTL handles natural offer expiry.
         if (snooze.isActive(key)) return
 
         val isShopping = orderType.contains("Shopping", ignoreCase = true)
@@ -308,11 +306,7 @@ class SparkAccessibilityService : AccessibilityService() {
             "${"%.0f".format(offer.pay)}|${"%.1f".format(offer.miles ?: 0.0)}|${offer.stops ?: 0}"
         }
 
-        // New-signature handling: if the combined key changed, expire any prior snooze.
-        val priorSig = lastDetectedSignature
-        if (priorSig != null && priorSig != combinedKey) {
-            lastSnoozeKey?.let { snooze.mark(it, 0L) }
-        }
+        // Same dedupe rule as the single-offer path: just trust the snooze.
         if (snooze.isActive(combinedKey)) return
 
         // Persist each offer to Captures so the user can review them later.

@@ -107,14 +107,22 @@ object OfferAccessibilityParser {
         val minutes = MINUTES.find(raw)?.groupValues?.get(1)?.toIntOrNull()
         val orderType = ORDER_TYPES.firstOrNull { raw.contains(it, ignoreCase = true) }
 
-        if (pay == null) return null
-        if (miles == null && minutes == null) return null
+        // Strict positive-value gate. Spark UI (and our own Captures cards if accidentally
+        // scanned) can produce literal "$0.00" / "0 mi" / "0 min" strings; treating those as
+        // valid extractions produced spurious "REVIEW · $0.00" notifications. Anything zero
+        // or negative means we either failed to find a real value or we're scanning the
+        // wrong screen — drop it.
+        if (pay == null || pay <= 0.0) return null
+        if ((miles == null || miles <= 0.0) && (minutes == null || minutes <= 0)) return null
+        // If miles parsed as zero, treat as missing rather than as "0 miles". Same for minutes.
+        val cleanMiles = miles?.takeIf { it > 0.0 }
+        val cleanMinutes = minutes?.takeIf { it > 0 }
 
         return ParsedOffer(
             pay = pay,
             stops = stops,
-            miles = miles,
-            minutes = minutes,
+            miles = cleanMiles,
+            minutes = cleanMinutes,
             orderType = orderType,
             rawText = raw.take(2000),
         )
