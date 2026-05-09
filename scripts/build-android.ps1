@@ -60,7 +60,9 @@ if (-not $Version) { return }
 # Versioned: tag + push + upload to GitHub Releases.
 Push-Location $root
 try {
-    $dirty = (& git status --porcelain).Trim()
+    # PowerShell returns $null (not empty string) when git status emits no output, and
+    # .Trim() on $null throws. Coerce to string first.
+    $dirty = ((& git status --porcelain) -join "`n").Trim()
     if ($dirty) {
         Write-Warning "Working tree has uncommitted changes — skipping git tag + GH release."
         Write-Warning "Commit your changes and re-run with -Version $Version."
