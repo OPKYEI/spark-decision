@@ -7,6 +7,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import com.sparkdecision.app.MainActivity
 import com.sparkdecision.app.R
@@ -18,156 +19,55 @@ import com.sparkdecision.app.ocr.ParsedOffer
 import com.sparkdecision.app.ui.Format
 
 /**
- * Posts the heads-up verdict notification.
+ * Live verdict notification — the heads-up that appears while Spark is showing offers.
  *
- * Three channels — one per decision tier — so the OS can apply distinct vibration patterns
- * per verdict. Channels are immutable post-creation, so vibration patterns can't be changed
- * by code after first run; ship the right defaults the first time.
+ * Architecture (rewrite for v4.5 stability):
  *
- * Auto-dismiss after [AUTO_DISMISS_MS]. A "Got it" action button cancels immediately and
- * snoozes the offer signature for 5 min.
+ *  - One fixed notification id: [LIVE_VERDICT_NOTIFICATION_ID]. Single-offer or multi-offer,
+ *    same slot — re-posts UPDATE the existing notification instead of stacking new ones.
+ *  - One channel: [LIVE_VERDICT_CHANNEL_ID]. Channels are immutable post-creation, and we
+ *    don't gain anything from per-decision channels here that custom vibration via
+ *    NotificationCompat couldn't do.
+ *  - setAutoCancel(false): tapping the notification does NOT dismiss it. Only explicit
+ *    cancellation (from accept/reject click in Spark, or stale-offers grace expiring, or
+ *    user tapping the Got it action) clears it.
+ *  - No setTimeoutAfter: the AccessibilityService is the source of truth for "is this still
+ *    a live offer". Time-based auto-dismiss caused notifications to vanish before a real
+ *    Spark offer expired.
+ *  - setOnlyAlertOnce(true): re-posts (e.g. updating from "Best $24" to "Best $25" because
+ *    Spark added another offer card) update silently — they don't re-buzz.
+ *
+ * The lifecycle is fully driven by [SparkAccessibilityService]:
+ *  - service detects valid offers → calls postLiveVerdict() (single or multi)
+ *  - service detects no valid offers for the grace period → calls cancelLiveVerdict()
+ *  - service sees ACCEPT/REJECT click in Spark → calls cancelLiveVerdict()
  */
 object OfferNotifier {
 
-    // Channel IDs include _v3 so reinstalling over older builds picks up the new vibration
-    // patterns (channel settings are sticky once a channel is created — the only way to
-    // re-default is a fresh ID).
-    const val CH_ACCEPT = "spark_verdict_accept_v3"
-    const val CH_MAYBE = "spark_verdict_maybe_v3"
-    const val CH_REJECT = "spark_verdict_reject_v3"
-
-    private const val AUTO_DISMISS_MS = 90_000L
-
-    @Volatile private var liveIds: Set<Int> = emptySet()
+    /** Single fixed id for live verdicts. Same slot whether it's 1 or N offers. */
+    const val LIVE_VERDICT_NOTIFICATION_ID = 4401
+    const val LIVE_VERDICT_CHANNEL_ID = "spark_live_verdict"
+    private const val TAG = "OfferNotifier"
 
     fun ensureChannels(context: Context) {
         val mgr = context.getSystemService(NotificationManager::class.java)
-
-        if (mgr.getNotificationChannel(CH_ACCEPT) == null) {
-            mgr.createNotificationChannel(
-                NotificationChannel(CH_ACCEPT, "Verdicts: Accept", NotificationManager.IMPORTANCE_HIGH).apply {
-                    description = "Loud heads-up when Spark Decision recommends accepting an offer."
-                    enableVibration(true)
-                    vibrationPattern = longArrayOf(0L, 120L)
-                    setShowBadge(true)
-                }
-            )
+        if (mgr.getNotificationChannel(LIVE_VERDICT_CHANNEL_ID) != null) return
+        val channel = NotificationChannel(
+            LIVE_VERDICT_CHANNEL_ID,
+            "Live verdicts",
+            NotificationManager.IMPORTANCE_HIGH,
+        ).apply {
+            description = "The verdict for the offer Spark is currently showing you."
+            enableVibration(true)
+            // Single short pulse — distinct from system defaults so the driver recognizes it.
+            vibrationPattern = longArrayOf(0L, 120L, 60L, 100L)
+            setShowBadge(true)
         }
-        if (mgr.getNotificationChannel(CH_MAYBE) == null) {
-            mgr.createNotificationChannel(
-                NotificationChannel(CH_MAYBE, "Verdicts: Maybe", NotificationManager.IMPORTANCE_HIGH).apply {
-                    description = "Heads-up when an offer is borderline. Glance to decide."
-                    enableVibration(true)
-                    vibrationPattern = longArrayOf(0L, 100L, 80L, 100L)
-                    setShowBadge(true)
-                }
-            )
-        }
-        if (mgr.getNotificationChannel(CH_REJECT) == null) {
-            mgr.createNotificationChannel(
-                NotificationChannel(CH_REJECT, "Verdicts: Reject", NotificationManager.IMPORTANCE_DEFAULT).apply {
-                    description = "Quieter notification when an offer is not worth taking."
-                    enableVibration(true)
-                    vibrationPattern = longArrayOf(0L, 320L)
-                    setShowBadge(false)
-                }
-            )
-        }
-    }
-
-    fun post(
-        context: Context,
-        offer: ParsedOffer,
-        metrics: OfferMetrics,
-        score: ScoreResult,
-        snoozeKey: String,
-    ) {
-        ensureChannels(context)
-
-        val pay = offer.pay ?: return
-        val notifId = idFor(snoozeKey)
-        val title = "Spark Decision: ${score.decision.label()} · ${Format.money(pay)}"
-        val routeText = listOfNotNull(
-            offer.miles?.let { "%.1f mi".format(it) },
-            offer.minutes?.let { "$it min" },
-            offer.stops?.let { if (it == 1) "1 stop" else "$it stops" },
-            offer.orderType?.takeIf { it.isNotBlank() },
-        ).joinToString(" · ")
-        val metricsLine = listOf(
-            "${Format.money(metrics.payPerMile)}/mi",
-            "${Format.money(metrics.payPerHour)}/hr",
-            "Cash ${Format.money(metrics.cashAfterGas)}",
-            "Profit ${Format.money(metrics.conservativeProfit)}",
-        ).joinToString(" · ")
-        val expanded = "$routeText\n$metricsLine\n${score.reason}"
-
-        val tapIntent = Intent(context, MainActivity::class.java).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-        }
-        val tapPi = PendingIntent.getActivity(
-            context, notifId, tapIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
-
-        val dismissIntent = Intent(context, NotificationActionReceiver::class.java).apply {
-            action = NotificationActionReceiver.ACTION_DISMISS
-            putExtra(NotificationActionReceiver.EXTRA_NOTIF_ID, notifId)
-            putExtra(NotificationActionReceiver.EXTRA_KEY, snoozeKey)
-        }
-        val dismissPi = PendingIntent.getBroadcast(
-            context, notifId, dismissIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
-
-        val channelId = channelFor(score.decision)
-        val builder = NotificationCompat.Builder(context, channelId)
-            .setSmallIcon(R.drawable.ic_stat_notify)
-            .setColor(decisionColor(score.decision))
-            .setColorized(true)
-            .setContentTitle(title)
-            .setContentText("$routeText · $metricsLine")
-            .setStyle(NotificationCompat.BigTextStyle().bigText(expanded))
-            .setCategory(NotificationCompat.CATEGORY_RECOMMENDATION)
-            .setPriority(decisionPriority(score.decision))
-            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-            .setAutoCancel(true)
-            .setContentIntent(tapPi)
-            .addAction(0, "Got it", dismissPi)
-            .setTimeoutAfter(AUTO_DISMISS_MS)
-            .setOnlyAlertOnce(true)
-
-        // User can disable per-decision vibration via settings — overrides the channel default
-        // for this single notification only.
-        val settings = SettingsStore.get(context).current()
-        if (!settings.vibrationCues) {
-            builder.setDefaults(Notification.DEFAULT_LIGHTS)
-        }
-
-        try {
-            context.getSystemService(NotificationManager::class.java).notify(notifId, builder.build())
-            synchronized(this) { liveIds = liveIds + notifId }
-        } catch (_: SecurityException) {
-            // POST_NOTIFICATIONS not granted yet. We surface the request from MainActivity.
-        }
-    }
-
-    fun cancelAll(context: Context) {
-        val mgr = context.getSystemService(NotificationManager::class.java)
-        synchronized(this) {
-            for (id in liveIds) mgr.cancel(id)
-            liveIds = emptySet()
-        }
+        mgr.createNotificationChannel(channel)
     }
 
     /**
-     * Combined ranked-offer notification. Used when Spark shows ≥ 2 offers on screen at once.
-     *
-     * Title surfaces the BEST offer's pay + decision; body lists all offers ranked by score
-     * (then $/mile as tiebreak), each with its decision pill, pay, and key metrics. Channel
-     * is picked from the BEST offer's decision so a multi-offer screen with one ACCEPT among
-     * two REJECTs still buzzes loudly.
-     *
-     * Single notification ID per multi-offer signature so re-renders dedupe naturally.
+     * One ranked item — same shape regardless of single or multi.
      */
     data class RankedItem(
         val offer: ParsedOffer,
@@ -175,93 +75,165 @@ object OfferNotifier {
         val score: ScoreResult,
     )
 
-    fun postMulti(
+    /**
+     * Post (or update in place) the live verdict notification.
+     *
+     * @param ranked       Ranked offers, best first. Size 1 (single offer) or N (multi-offer).
+     *                     Both go to the same notification slot.
+     * @param shouldAlert  true = a fresh offer screen just appeared, buzz the user.
+     *                     false = this is an update to an existing visible notification
+     *                     (e.g. Spark added a card to the same multi-offer screen) — don't
+     *                     re-buzz; just refresh the content.
+     */
+    fun postLiveVerdict(
         context: Context,
-        ranked: List<RankedItem>,  // already sorted: best first
-        snoozeKey: String,
+        ranked: List<RankedItem>,
+        shouldAlert: Boolean,
     ) {
-        if (ranked.isEmpty()) return
-        if (ranked.size == 1) {
-            // Defensive: caller should send single-offers through post(), but if they get here
-            // we can fall through to it.
-            val r = ranked.single()
-            post(context, r.offer, r.metrics, r.score, snoozeKey)
+        if (ranked.isEmpty()) {
+            cancelLiveVerdict(context)
             return
         }
         ensureChannels(context)
 
         val best = ranked.first()
-        val notifId = idFor(snoozeKey)
-        val bestPay = best.offer.pay ?: 0.0
-        val title = "Spark Decision: ${ranked.size} offers · BEST ${Format.money(bestPay)} · ${best.score.decision.label()}"
+        val isMulti = ranked.size > 1
+        val allReject = ranked.all { it.score.decision == Decision.REJECT }
 
-        val lines = ranked.mapIndexed { idx, r ->
+        val title = buildTitle(ranked, isMulti, allReject)
+        val short = buildShortLine(best)
+        val expanded = buildExpanded(ranked)
+
+        // Tap → open the app, but DON'T dismiss the live notification (setAutoCancel false).
+        val tapIntent = Intent(context, MainActivity::class.java).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        }
+        val tapPi = PendingIntent.getActivity(
+            context, LIVE_VERDICT_NOTIFICATION_ID, tapIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+
+        // "Got it" → user-initiated dismissal of the live notification only.
+        val dismissIntent = Intent(context, NotificationActionReceiver::class.java).apply {
+            action = NotificationActionReceiver.ACTION_DISMISS
+            putExtra(NotificationActionReceiver.EXTRA_NOTIF_ID, LIVE_VERDICT_NOTIFICATION_ID)
+            // Empty key — the snooze/state is owned by the service now.
+            putExtra(NotificationActionReceiver.EXTRA_KEY, "")
+        }
+        val dismissPi = PendingIntent.getBroadcast(
+            context, LIVE_VERDICT_NOTIFICATION_ID, dismissIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+
+        val builder = NotificationCompat.Builder(context, LIVE_VERDICT_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_stat_notify)
+            .setColor(decisionColor(best.score.decision))
+            .setColorized(true)
+            .setContentTitle(title)
+            .setContentText(short)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(expanded))
+            .setCategory(NotificationCompat.CATEGORY_RECOMMENDATION)
+            .setPriority(decisionPriority(best.score.decision))
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            // Critical for stability: tap does NOT dismiss; system UI / shade pulldown does
+            // NOT dismiss; only explicit cancellation paths do.
+            .setAutoCancel(false)
+            // Don't mark as ongoing — that prevents the user swiping it away if they want to.
+            .setOngoing(false)
+            // No setTimeoutAfter — the service decides when this notification's life ends.
+            .setOnlyAlertOnce(true)
+            .setContentIntent(tapPi)
+            .addAction(0, "Got it", dismissPi)
+
+        if (!shouldAlert) {
+            // Update to an already-visible notification. Don't re-buzz.
+            builder.setDefaults(0)
+        } else {
+            val settings = SettingsStore.get(context).current()
+            if (!settings.vibrationCues) {
+                builder.setDefaults(Notification.DEFAULT_LIGHTS)
+            }
+        }
+
+        try {
+            context.getSystemService(NotificationManager::class.java)
+                .notify(LIVE_VERDICT_NOTIFICATION_ID, builder.build())
+            Log.d(TAG, "posted live verdict: alert=$shouldAlert title='$title'")
+        } catch (_: SecurityException) {
+            // POST_NOTIFICATIONS not granted yet — surfaced from MainActivity at first launch.
+        }
+    }
+
+    fun cancelLiveVerdict(context: Context) {
+        try {
+            context.getSystemService(NotificationManager::class.java)
+                .cancel(LIVE_VERDICT_NOTIFICATION_ID)
+            Log.d(TAG, "cancelled live verdict")
+        } catch (_: SecurityException) {
+            // shrug
+        }
+    }
+
+    /** Backwards-compatible alias used by older callers; cancels the live verdict slot. */
+    fun cancelAll(context: Context) {
+        cancelLiveVerdict(context)
+    }
+
+    // ---------- Title + body builders -----------------------------------------------------
+
+    private fun buildTitle(ranked: List<RankedItem>, isMulti: Boolean, allReject: Boolean): String {
+        val best = ranked.first()
+        val bestPay = best.offer.pay?.let { Format.money(it) } ?: "--"
+        return when {
+            !isMulti -> "${best.score.decision.label()} · $bestPay"
+            allReject -> "All ${ranked.size} offers REJECT · best $bestPay"
+            else -> "Best of ${ranked.size}: ${best.score.decision.label()} $bestPay"
+        }
+    }
+
+    private fun buildShortLine(best: RankedItem): String {
+        val parts = mutableListOf<String>()
+        best.offer.miles?.let { parts += "%.1f mi".format(it) }
+        best.offer.minutes?.let { parts += "$it min" }
+        best.offer.stops?.let { parts += if (it == 1) "1 stop" else "$it stops" }
+        best.offer.orderType?.takeIf { it.isNotBlank() }?.let { parts += it }
+        parts += "${Format.money(best.metrics.payPerMile)}/mi"
+        parts += "${Format.money(best.metrics.payPerHour)}/hr"
+        return parts.joinToString(" · ")
+    }
+
+    private fun buildExpanded(ranked: List<RankedItem>): String {
+        if (ranked.size == 1) {
+            val r = ranked.single()
+            val routeText = listOfNotNull(
+                r.offer.miles?.let { "%.1f mi".format(it) },
+                r.offer.minutes?.let { "$it min" },
+                r.offer.stops?.let { if (it == 1) "1 stop" else "$it stops" },
+                r.offer.orderType?.takeIf { it.isNotBlank() },
+            ).joinToString(" · ")
+            val metricsLine = listOf(
+                "${Format.money(r.metrics.payPerMile)}/mi",
+                "${Format.money(r.metrics.payPerHour)}/hr",
+                "Cash ${Format.money(r.metrics.cashAfterGas)}",
+                "Profit ${Format.money(r.metrics.conservativeProfit)}",
+            ).joinToString(" · ")
+            return "$routeText\n$metricsLine\n${r.score.reason}"
+        }
+
+        // Multi-offer: list each offer ranked, BEST first.
+        return ranked.mapIndexed { idx, r ->
             val pay = r.offer.pay?.let { Format.money(it) } ?: "--"
-            val ppm = "${Format.money(r.metrics.payPerMile)}/mi"
-            val pph = "${Format.money(r.metrics.payPerHour)}/hr"
             val rank = if (idx == 0) "#1 BEST" else "#${idx + 1}"
             val verdict = r.score.decision.label()
             val miles = r.offer.miles?.let { "%.1f mi".format(it) }.orEmpty()
             val mins = r.offer.minutes?.let { "$it min" }.orEmpty()
             val stops = r.offer.stops?.let { if (it == 1) "1 stop" else "$it stops" }.orEmpty()
             val route = listOf(miles, mins, stops).filter { it.isNotEmpty() }.joinToString(" · ")
-            "$rank · $verdict · $pay · $route\n   $ppm · $pph · Profit ${Format.money(r.metrics.conservativeProfit)}"
+            val ppm = "${Format.money(r.metrics.payPerMile)}/mi"
+            val pph = "${Format.money(r.metrics.payPerHour)}/hr"
+            val profit = "Profit ${Format.money(r.metrics.conservativeProfit)}"
+            "$rank · $verdict · $pay · $route\n   $ppm · $pph · $profit"
         }.joinToString("\n\n")
-
-        val tapIntent = Intent(context, MainActivity::class.java).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-        }
-        val tapPi = PendingIntent.getActivity(
-            context, notifId, tapIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
-
-        val dismissIntent = Intent(context, NotificationActionReceiver::class.java).apply {
-            action = NotificationActionReceiver.ACTION_DISMISS
-            putExtra(NotificationActionReceiver.EXTRA_NOTIF_ID, notifId)
-            putExtra(NotificationActionReceiver.EXTRA_KEY, snoozeKey)
-        }
-        val dismissPi = PendingIntent.getBroadcast(
-            context, notifId, dismissIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
-
-        val builder = NotificationCompat.Builder(context, channelFor(best.score.decision))
-            .setSmallIcon(R.drawable.ic_stat_notify)
-            .setColor(decisionColor(best.score.decision))
-            .setColorized(true)
-            .setContentTitle(title)
-            .setContentText("Tap to open · accept the BEST offer in Spark")
-            .setStyle(NotificationCompat.BigTextStyle().bigText(lines))
-            .setCategory(NotificationCompat.CATEGORY_RECOMMENDATION)
-            .setPriority(decisionPriority(best.score.decision))
-            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-            .setAutoCancel(true)
-            .setContentIntent(tapPi)
-            .addAction(0, "Got it", dismissPi)
-            .setTimeoutAfter(AUTO_DISMISS_MS)
-            .setOnlyAlertOnce(true)
-
-        val settings = SettingsStore.get(context).current()
-        if (!settings.vibrationCues) {
-            builder.setDefaults(Notification.DEFAULT_LIGHTS)
-        }
-
-        try {
-            context.getSystemService(NotificationManager::class.java).notify(notifId, builder.build())
-            synchronized(this) { liveIds = liveIds + notifId }
-        } catch (_: SecurityException) {
-            // POST_NOTIFICATIONS not granted yet.
-        }
-    }
-
-    private fun idFor(snoozeKey: String): Int = snoozeKey.hashCode() and 0x7FFFFFFF
-
-    private fun channelFor(decision: Decision): String = when (decision) {
-        Decision.ACCEPT -> CH_ACCEPT
-        Decision.MAYBE -> CH_MAYBE
-        Decision.REJECT -> CH_REJECT
-        Decision.NEEDS_REVIEW -> CH_MAYBE
     }
 
     private fun decisionPriority(decision: Decision): Int = when (decision) {

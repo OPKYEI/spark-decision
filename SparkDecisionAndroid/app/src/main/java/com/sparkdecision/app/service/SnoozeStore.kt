@@ -2,18 +2,19 @@ package com.sparkdecision.app.service
 
 import android.content.Context
 import androidx.core.content.edit
+import kotlin.math.roundToInt
 
 /**
- * Persistent dedupe / snooze store for offer notifications.
+ * Persistent dedupe / snooze store.
  *
- * - `seen(key, ttlMs)` — true if we've recently fired a notification for this offer signature.
- *   Used to debounce Spark's chatty content-changed events that re-render the same card 5+ times
- *   per second while a countdown ticks.
- * - `snooze(key, ttlMs)` — explicit user dismiss ("Got it"). Suppresses re-fires for the TTL
- *   regardless of how many times Spark re-emits the offer.
+ * The signature must be strong enough that the *same* offer with parser drift produces the
+ * SAME key, but a *different* offer (different pay, miles, minutes, stops, or order type)
+ * produces a DIFFERENT key. Earlier versions floored pay to whole dollars and ignored
+ * minutes — both of which masked legitimate offer transitions and created duplicate-fire
+ * bugs.
  *
- * Lives in SharedPreferences so it survives accessibility-service restarts. Auto-prunes entries
- * older than 30 minutes on every read so the store never grows unbounded.
+ * Lives in SharedPreferences so it survives accessibility-service restarts. Auto-prunes
+ * entries older than 30 minutes on read so the store never grows unbounded.
  */
 class SnoozeStore(context: Context) {
 
@@ -30,17 +31,26 @@ class SnoozeStore(context: Context) {
         prefs.edit { putLong(key, now() + ttlMs) }
     }
 
-    /** Build the dedupe key. Pay rounded to whole dollars + miles to one decimal — minute-stable. */
-    fun keyFor(pay: Double, miles: Double, stops: Int, orderType: String): String {
-        val payDollar = pay.toInt()
-        val miles1 = (miles * 10).toInt() / 10.0
-        return "$payDollar|$miles1|$stops|${orderType.lowercase()}"
+    /**
+     * Strong offer signature.
+     *
+     *  - payCents     — round (not truncate) pay × 100, so $24.81 → 2481, distinct from $24.79.
+     *  - milesTenths  — round miles × 10, so 5.6 → 56.
+     *  - minutes      — as-is. We used to omit this; that hid 10 min → 18 min transitions.
+     *  - stops        — as-is.
+     *  - orderType    — trimmed + lowercased.
+     */
+    fun keyFor(pay: Double, miles: Double, minutes: Int, stops: Int, orderType: String): String {
+        val payCents = (pay * 100).roundToInt()
+        val milesTenths = (miles * 10).roundToInt()
+        val type = orderType.trim().lowercase()
+        return "$payCents|$milesTenths|$minutes|$stops|$type"
     }
 
     private fun prune() {
         val cutoff = now() - PRUNE_AFTER_MS
         val all = prefs.all
-        if (all.size < 64) return // cheap path — only prune when the store gets crowded
+        if (all.size < 64) return
         prefs.edit {
             for ((k, v) in all) {
                 val ts = v as? Long ?: continue
