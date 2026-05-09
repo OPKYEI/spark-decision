@@ -90,12 +90,17 @@ class SparkAccessibilityService : AccessibilityService() {
                 if (!settings.autoCaptureEnabled) return@launch
 
                 val dao = AppDatabase.get(ctx).capturedOfferDao()
-                offers.forEach { offer -> handleOffer(offer, store, dao) }
-
-                // Auto-accept only on single-offer screens — multi-offer screens require
-                // explicit user choice. Safety rail: a wrong auto-accept costs real time + gas.
-                if (settings.autoAcceptEnabled && offers.size == 1) {
-                    maybeAutoAccept(root, offers.single(), settings, store)
+                if (offers.size == 1) {
+                    handleOffer(offers.single(), store, dao)
+                    // Auto-accept only on single-offer screens — multi-offer screens require
+                    // explicit user choice. Safety rail: a wrong auto-accept costs real time
+                    // and gas. Multi-offer auto-accept would also be ambiguous about which
+                    // offer to accept.
+                    if (settings.autoAcceptEnabled) {
+                        maybeAutoAccept(root, offers.single(), settings, store)
+                    }
+                } else {
+                    handleMultiOffer(offers, store, dao)
                 }
             } catch (t: Throwable) {
                 Log.w(TAG, "Parse failed", t)
@@ -251,6 +256,101 @@ class SparkAccessibilityService : AccessibilityService() {
         lastDetectedSignature = key
 
         OfferNotifier.post(applicationContext, offer, metrics, score, snoozeKey = key)
+    }
+
+    /**
+     * Multi-offer flow: Spark is showing 2+ offers stacked. Score them, sort by (score desc,
+     * $/mile desc) — same logic as the in-app Batch screen — and post ONE combined ranked
+     * notification calling out the BEST.
+     *
+     * Auto-accept is intentionally NOT triggered on multi-offer screens; the user must pick.
+     */
+    private suspend fun handleMultiOffer(
+        offers: List<ParsedOffer>,
+        store: SettingsStore,
+        dao: com.sparkdecision.app.data.CapturedOfferDao,
+    ) {
+        val settings = store.current()
+        val ranked = offers.mapNotNull { offer ->
+            val pay = offer.pay ?: return@mapNotNull null
+            val miles = offer.miles ?: return@mapNotNull null
+            val minutes = offer.minutes ?: return@mapNotNull null
+            val orderType = offer.orderType.orEmpty()
+            val isShopping = orderType.contains("Shopping", ignoreCase = true)
+            val input = OfferInput(
+                pay = pay,
+                stops = offer.stops ?: 1,
+                sparkMiles = miles,
+                sparkMinutes = minutes,
+                extraMinutes = if (isShopping) settings.defaultExtraShoppingMinutes else 0,
+                orderType = orderType,
+                shopping = isShopping,
+                heavy = false,
+                apartment = offer.rawText.contains("Apartment", ignoreCase = true),
+                badWeather = false,
+                roundTrip = settings.defaultRoundTrip,
+            )
+            val metrics = input.metrics(settings)
+            val score = scoreBatch(input, metrics)
+            Triple(offer, metrics, score)
+        }.sortedWith(
+            // Score descending; break ties on $/mile descending. Same rule as Batch screen.
+            compareByDescending<Triple<ParsedOffer, OfferMetrics, com.sparkdecision.app.domain.ScoreResult>> {
+                it.third.score
+            }.thenByDescending { it.second.payPerMile }
+        )
+
+        if (ranked.isEmpty()) return
+
+        // Combined snooze key — sum of individual signatures so any change triggers a re-fire.
+        val combinedKey = ranked.joinToString("/") { (offer, _, _) ->
+            "${"%.0f".format(offer.pay)}|${"%.1f".format(offer.miles ?: 0.0)}|${offer.stops ?: 0}"
+        }
+
+        // New-signature handling: if the combined key changed, expire any prior snooze.
+        val priorSig = lastDetectedSignature
+        if (priorSig != null && priorSig != combinedKey) {
+            lastSnoozeKey?.let { snooze.mark(it, 0L) }
+        }
+        if (snooze.isActive(combinedKey)) return
+
+        // Persist each offer to Captures so the user can review them later.
+        for ((offer, metrics, score) in ranked) {
+            val captured = CapturedOffer(
+                capturedAt = System.currentTimeMillis(),
+                pay = offer.pay ?: continue,
+                stops = offer.stops ?: 1,
+                sparkMiles = offer.miles ?: 0.0,
+                sparkMinutes = offer.minutes ?: 0,
+                orderType = offer.orderType.orEmpty(),
+                apartment = offer.rawText.contains("Apartment", ignoreCase = true),
+                rawText = offer.rawText,
+                decisionRaw = score.decision.name,
+                score = score.score,
+                payPerMile = metrics.payPerMile,
+                payPerHour = metrics.payPerHour,
+                cashAfterGas = metrics.cashAfterGas,
+                profitAfterVehicleCost = metrics.conservativeProfit,
+            )
+            runCatching { dao.insert(captured) }
+        }
+
+        // Track the best ACCEPT for the auto-trip-start path on accept-click.
+        ranked.firstOrNull { it.third.decision == Decision.ACCEPT }?.let { (offer, _, score) ->
+            lastAcceptCapture = AcceptCapture(offer, score.score, System.currentTimeMillis())
+        }
+
+        snooze.mark(combinedKey, REPOST_SUPPRESS_MS)
+        lastSnoozeKey = combinedKey
+        lastDetectedSignature = combinedKey
+
+        OfferNotifier.postMulti(
+            context = applicationContext,
+            ranked = ranked.map { (offer, metrics, score) ->
+                OfferNotifier.RankedItem(offer, metrics, score)
+            },
+            snoozeKey = combinedKey,
+        )
     }
 
     private fun maybeAutoAccept(

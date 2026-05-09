@@ -102,7 +102,7 @@ object OfferNotifier {
         val expanded = "$routeText\n$metricsLine\n${score.reason}"
 
         val tapIntent = Intent(context, MainActivity::class.java).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         }
         val tapPi = PendingIntent.getActivity(
             context, notifId, tapIntent,
@@ -156,6 +156,102 @@ object OfferNotifier {
         synchronized(this) {
             for (id in liveIds) mgr.cancel(id)
             liveIds = emptySet()
+        }
+    }
+
+    /**
+     * Combined ranked-offer notification. Used when Spark shows ≥ 2 offers on screen at once.
+     *
+     * Title surfaces the BEST offer's pay + decision; body lists all offers ranked by score
+     * (then $/mile as tiebreak), each with its decision pill, pay, and key metrics. Channel
+     * is picked from the BEST offer's decision so a multi-offer screen with one ACCEPT among
+     * two REJECTs still buzzes loudly.
+     *
+     * Single notification ID per multi-offer signature so re-renders dedupe naturally.
+     */
+    data class RankedItem(
+        val offer: ParsedOffer,
+        val metrics: OfferMetrics,
+        val score: ScoreResult,
+    )
+
+    fun postMulti(
+        context: Context,
+        ranked: List<RankedItem>,  // already sorted: best first
+        snoozeKey: String,
+    ) {
+        if (ranked.isEmpty()) return
+        if (ranked.size == 1) {
+            // Defensive: caller should send single-offers through post(), but if they get here
+            // we can fall through to it.
+            val r = ranked.single()
+            post(context, r.offer, r.metrics, r.score, snoozeKey)
+            return
+        }
+        ensureChannels(context)
+
+        val best = ranked.first()
+        val notifId = idFor(snoozeKey)
+        val bestPay = best.offer.pay ?: 0.0
+        val title = "Spark Decision: ${ranked.size} offers · BEST ${Format.money(bestPay)} · ${best.score.decision.label()}"
+
+        val lines = ranked.mapIndexed { idx, r ->
+            val pay = r.offer.pay?.let { Format.money(it) } ?: "--"
+            val ppm = "${Format.money(r.metrics.payPerMile)}/mi"
+            val pph = "${Format.money(r.metrics.payPerHour)}/hr"
+            val rank = if (idx == 0) "#1 BEST" else "#${idx + 1}"
+            val verdict = r.score.decision.label()
+            val miles = r.offer.miles?.let { "%.1f mi".format(it) }.orEmpty()
+            val mins = r.offer.minutes?.let { "$it min" }.orEmpty()
+            val stops = r.offer.stops?.let { if (it == 1) "1 stop" else "$it stops" }.orEmpty()
+            val route = listOf(miles, mins, stops).filter { it.isNotEmpty() }.joinToString(" · ")
+            "$rank · $verdict · $pay · $route\n   $ppm · $pph · Profit ${Format.money(r.metrics.conservativeProfit)}"
+        }.joinToString("\n\n")
+
+        val tapIntent = Intent(context, MainActivity::class.java).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        }
+        val tapPi = PendingIntent.getActivity(
+            context, notifId, tapIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+
+        val dismissIntent = Intent(context, NotificationActionReceiver::class.java).apply {
+            action = NotificationActionReceiver.ACTION_DISMISS
+            putExtra(NotificationActionReceiver.EXTRA_NOTIF_ID, notifId)
+            putExtra(NotificationActionReceiver.EXTRA_KEY, snoozeKey)
+        }
+        val dismissPi = PendingIntent.getBroadcast(
+            context, notifId, dismissIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+
+        val builder = NotificationCompat.Builder(context, channelFor(best.score.decision))
+            .setSmallIcon(R.drawable.ic_stat_notify)
+            .setColor(decisionColor(best.score.decision))
+            .setColorized(true)
+            .setContentTitle(title)
+            .setContentText("Tap to open · accept the BEST offer in Spark")
+            .setStyle(NotificationCompat.BigTextStyle().bigText(lines))
+            .setCategory(NotificationCompat.CATEGORY_RECOMMENDATION)
+            .setPriority(decisionPriority(best.score.decision))
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setAutoCancel(true)
+            .setContentIntent(tapPi)
+            .addAction(0, "Got it", dismissPi)
+            .setTimeoutAfter(AUTO_DISMISS_MS)
+            .setOnlyAlertOnce(true)
+
+        val settings = SettingsStore.get(context).current()
+        if (!settings.vibrationCues) {
+            builder.setDefaults(Notification.DEFAULT_LIGHTS)
+        }
+
+        try {
+            context.getSystemService(NotificationManager::class.java).notify(notifId, builder.build())
+            synchronized(this) { liveIds = liveIds + notifId }
+        } catch (_: SecurityException) {
+            // POST_NOTIFICATIONS not granted yet.
         }
     }
 

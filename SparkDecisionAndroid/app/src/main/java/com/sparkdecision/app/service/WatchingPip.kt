@@ -24,8 +24,12 @@ object WatchingPip {
 
     fun show(context: Context) {
         ensureChannel(context)
+        // SINGLE_TOP instead of CLEAR_TOP so an already-running activity gets a fresh intent
+        // via onNewIntent() instead of being torn down. CLEAR_TOP can drop into weird
+        // states (the existing activity gets recreated). NEW_TASK is required because we're
+        // launching from a notification PendingIntent, not from another Activity context.
         val tap = Intent(context, MainActivity::class.java).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         }
         val pi = PendingIntent.getActivity(
             context, 0, tap,
@@ -34,11 +38,14 @@ object WatchingPip {
         val n = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_notify)
             .setContentTitle("Spark Decision is watching")
-            .setContentText("Auto-capture is on. Open Spark to see verdicts.")
+            .setContentText("Auto-capture is on. Tap to open the app.")
             .setOngoing(true)
             .setPriority(NotificationCompat.PRIORITY_MIN)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setContentIntent(pi)
+            // Explicit "Open" action button so there's an unambiguous tap target on devices
+            // where tapping the body of an MIN-priority notification doesn't always fire.
+            .addAction(0, "Open", pi)
             .build()
 
         try {
