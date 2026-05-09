@@ -12,6 +12,7 @@ import com.sparkdecision.app.data.CapturedOffer
 import com.sparkdecision.app.data.SettingsStore
 import com.sparkdecision.app.domain.Decision
 import com.sparkdecision.app.domain.OfferInput
+import com.sparkdecision.app.domain.OfferMetrics
 import com.sparkdecision.app.domain.metrics
 import com.sparkdecision.app.domain.scoreBatch
 import com.sparkdecision.app.ocr.ParsedOffer
