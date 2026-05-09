@@ -204,14 +204,6 @@ fun SettingsScreen(contentPadding: PaddingValues) {
                     label = "Enable auto-capture",
                     on = settings.autoCaptureEnabled,
                 ) { commit { it.copy(autoCaptureEnabled = !it.autoCaptureEnabled) } }
-                ToggleRow(
-                    label = "Vibration cues per verdict",
-                    on = settings.vibrationCues,
-                ) { commit { it.copy(vibrationCues = !it.vibrationCues) } }
-                ToggleRow(
-                    label = "Show \"watching\" status notification",
-                    on = settings.watchingPip,
-                ) { commit { it.copy(watchingPip = !it.watchingPip) } }
                 OutlinedButton(
                     onClick = {
                         val intent = Intent(AndroidSettings.ACTION_ACCESSIBILITY_SETTINGS).apply {
@@ -221,91 +213,6 @@ fun SettingsScreen(contentPadding: PaddingValues) {
                     },
                     shape = RoundedCornerShape(14.dp),
                 ) { Text("Open accessibility settings") }
-            }
-        }
-
-        // Background alerts (notification-listener-driven).
-        Card(
-            shape = RoundedCornerShape(20.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        ) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("Background offer alerts", style = MaterialTheme.typography.titleMedium)
-                Text(
-                    "When Spark is in the background and an offer arrives, this watches " +
-                        "Spark's own \"You have offers to preview\" notification and either " +
-                        "nudges you, or auto-opens Spark so the verdict can show. Requires " +
-                        "Notification access — separate from Accessibility.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                ToggleRow(
-                    label = "Enable background alerts",
-                    on = settings.backgroundAlertsEnabled,
-                ) { commit { it.copy(backgroundAlertsEnabled = !it.backgroundAlertsEnabled) } }
-                if (settings.backgroundAlertsEnabled) {
-                    ToggleRow(
-                        label = "Auto-open Spark when an offer arrives",
-                        on = settings.autoOpenSpark,
-                    ) { commit { it.copy(autoOpenSpark = !it.autoOpenSpark) } }
-                    Text(
-                        if (settings.autoOpenSpark)
-                            "Spark Decision will yank Spark into the foreground when its " +
-                                "offer alert fires — except for a 60-second grace period " +
-                                "right after you intentionally leave Spark."
-                        else
-                            "You'll get a high-priority notification instead. Tap it to " +
-                                "switch to Spark; the verdict appears automatically.",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                OutlinedButton(
-                    onClick = {
-                        val intent = Intent(AndroidSettings.ACTION_NOTIFICATION_LISTENER_SETTINGS).apply {
-                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        }
-                        runCatching { ctx.startActivity(intent) }
-                    },
-                    shape = RoundedCornerShape(14.dp),
-                ) { Text("Open notification access settings") }
-            }
-        }
-
-        // Auto-accept (rides on the same accessibility service).
-        Card(
-            shape = RoundedCornerShape(20.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        ) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("Auto-accept", style = MaterialTheme.typography.titleMedium)
-                Text(
-                    "When an offer scores ACCEPT and only one offer is on screen, Spark " +
-                        "Decision will tap Spark's Accept button for you. Disarms after " +
-                        "one acceptance unless you turn off one-shot mode.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                ToggleRow(
-                    label = "Enable auto-accept",
-                    on = settings.autoAcceptEnabled,
-                ) { commit { it.copy(autoAcceptEnabled = !it.autoAcceptEnabled) } }
-                if (settings.autoAcceptEnabled) {
-                    ToggleRow(
-                        label = "One-shot (auto-disable after one acceptance)",
-                        on = settings.autoAcceptOneShot,
-                    ) { commit { it.copy(autoAcceptOneShot = !it.autoAcceptOneShot) } }
-                }
-                ToggleRow(
-                    label = "Auto-start Trip when I tap Accept in Spark",
-                    on = settings.autoStartTripOnAccept,
-                ) { commit { it.copy(autoStartTripOnAccept = !it.autoStartTripOnAccept) } }
-                Text(
-                    "Auto-accept only fires on single-offer screens. Multi-offer screens " +
-                        "always require your finger.",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
             }
         }
 

@@ -28,13 +28,6 @@ class SettingsStore(context: Context) {
             putFloat(KEY_TAX_PCT, next.taxReservePercent.toFloat())
             putBoolean(KEY_LEARNED, next.useLearnedCalibration)
             putBoolean(KEY_AUTOCAPTURE, next.autoCaptureEnabled)
-            putBoolean(KEY_BG_ALERTS, next.backgroundAlertsEnabled)
-            putBoolean(KEY_AUTO_OPEN, next.autoOpenSpark)
-            putBoolean(KEY_AUTO_ACCEPT, next.autoAcceptEnabled)
-            putBoolean(KEY_AUTO_ACCEPT_ONESHOT, next.autoAcceptOneShot)
-            putBoolean(KEY_VIBRATION, next.vibrationCues)
-            putBoolean(KEY_AUTO_TRIP, next.autoStartTripOnAccept)
-            putBoolean(KEY_PIP, next.watchingPip)
         }
         _state.value = next
     }
@@ -51,13 +44,6 @@ class SettingsStore(context: Context) {
             taxReservePercent = prefs.getFloat(KEY_TAX_PCT, d.taxReservePercent.toFloat()).toDouble(),
             useLearnedCalibration = prefs.getBoolean(KEY_LEARNED, d.useLearnedCalibration),
             autoCaptureEnabled = prefs.getBoolean(KEY_AUTOCAPTURE, d.autoCaptureEnabled),
-            backgroundAlertsEnabled = prefs.getBoolean(KEY_BG_ALERTS, d.backgroundAlertsEnabled),
-            autoOpenSpark = prefs.getBoolean(KEY_AUTO_OPEN, d.autoOpenSpark),
-            autoAcceptEnabled = prefs.getBoolean(KEY_AUTO_ACCEPT, d.autoAcceptEnabled),
-            autoAcceptOneShot = prefs.getBoolean(KEY_AUTO_ACCEPT_ONESHOT, d.autoAcceptOneShot),
-            vibrationCues = prefs.getBoolean(KEY_VIBRATION, d.vibrationCues),
-            autoStartTripOnAccept = prefs.getBoolean(KEY_AUTO_TRIP, d.autoStartTripOnAccept),
-            watchingPip = prefs.getBoolean(KEY_PIP, d.watchingPip),
         )
     }
 
@@ -76,12 +62,5 @@ class SettingsStore(context: Context) {
         private const val KEY_TAX_PCT = "tax_reserve_percent"
         private const val KEY_LEARNED = "learned_calibration"
         private const val KEY_AUTOCAPTURE = "auto_capture_enabled"
-        private const val KEY_BG_ALERTS = "bg_alerts_enabled"
-        private const val KEY_AUTO_OPEN = "auto_open_spark"
-        private const val KEY_AUTO_ACCEPT = "auto_accept_enabled"
-        private const val KEY_AUTO_ACCEPT_ONESHOT = "auto_accept_oneshot"
-        private const val KEY_VIBRATION = "vibration_cues"
-        private const val KEY_AUTO_TRIP = "auto_start_trip"
-        private const val KEY_PIP = "watching_pip"
     }
 }

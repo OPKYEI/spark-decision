@@ -43,3 +43,8 @@ Thumbs.db
 # Original starting artifact — keep
 !spark_offer_decision.html
 !Spark Driver Decision App.zip
+
+# User-created project zips (rebuild from source via build script if you need a snapshot).
+SparkDecisionAndroid.zip
+*.zip
+!Spark Driver Decision App.zip

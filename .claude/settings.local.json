@@ -10,7 +10,11 @@
       "Bash(git config *)",
       "Bash(git add *)",
       "Bash(git commit *)",
-      "Bash(git tag *)"
+      "Bash(git tag *)",
+      "Bash(git show-ref *)",
+      "Bash(git rm *)",
+      "Bash(git checkout *)",
+      "Bash(git reset *)"
     ]
   }
 }
