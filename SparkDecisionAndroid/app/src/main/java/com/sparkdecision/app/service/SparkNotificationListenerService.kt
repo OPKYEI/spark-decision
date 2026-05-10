@@ -9,6 +9,7 @@ import android.graphics.Color
 import android.os.SystemClock
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import com.sparkdecision.app.R
 import com.sparkdecision.app.data.SettingsStore
@@ -58,13 +59,24 @@ class SparkNotificationListenerService : NotificationListenerService() {
         lastTriggerAt = now
 
         val settings = SettingsStore.get(applicationContext).current()
-        if (!settings.backgroundAlertsEnabled) return
+        if (!settings.backgroundAlertsEnabled) {
+            Log.d(TAG, "spark FCM seen, but backgroundAlerts disabled — no nudge")
+            return
+        }
 
         // Skip the nudge / auto-open path if Spark is already in the foreground — user is
         // staring at the offer, the accessibility service will post the verdict, and a
         // separate nudge is just noise.
-        if (SparkPresenceTracker.isSparkInForeground()) return
+        //
+        // Presence tracking was made robust to transient overlays (notification shade, IME,
+        // peek windows) in v4.8 — see SparkPresenceTracker docs. If isSparkInForeground()
+        // returns false here, the user really has navigated away from Spark.
+        if (SparkPresenceTracker.isSparkInForeground()) {
+            Log.d(TAG, "spark FCM seen, but Spark IS foreground — suppressing nudge")
+            return
+        }
 
+        Log.d(TAG, "spark FCM seen, Spark is background — posting nudge (autoOpen=${settings.autoOpenSpark})")
         if (settings.autoOpenSpark && !SparkPresenceTracker.userRecentlyLeftSpark()) {
             launchSpark(pkg)
         } else {
@@ -142,5 +154,6 @@ class SparkNotificationListenerService : NotificationListenerService() {
     companion object {
         const val NUDGE_CHANNEL_ID = "spark_decision_offer_nudge"
         const val NUDGE_NOTIF_ID = 0x5DF101  // arbitrary stable id
+        private const val TAG = "SparkNudgeListener"
     }
 }

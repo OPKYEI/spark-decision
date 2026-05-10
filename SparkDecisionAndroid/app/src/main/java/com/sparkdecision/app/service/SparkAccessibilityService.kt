@@ -94,10 +94,23 @@ class SparkAccessibilityService : AccessibilityService() {
         val pkg = event.packageName?.toString().orEmpty()
         if (pkg == packageName) return
 
-        // Cache the latest Spark-rooted source so we have a fallback when rootInActiveWindow
-        // returns null mid-transition.
         if (isSparkPackage(pkg)) {
+            // Any Spark event = Spark is foreground RIGHT NOW. Cancel any in-flight
+            // leave-debounce so transient SystemUI overlays can't flip presence to false.
+            SparkPresenceTracker.markSparkForeground()
+            leaveDebounceJob?.cancel()
+            leaveDebounceJob = null
+
             event.source?.let { lastSparkEventSource = it }
+
+            // Field-debug logging — what Spark actually emits when the offer card appears.
+            // This is what we'll grep for when diagnosing missing verdicts: "adb logcat -s SparkA11yService".
+            Log.d(
+                TAG,
+                "spark-event type=${eventTypeName(event.eventType)} " +
+                    "src.cls=${event.className?.toString().orEmpty()} " +
+                    "txt='${event.text?.joinToString(" ").orEmpty().take(80)}'",
+            )
         }
 
         when (event.eventType) {
@@ -107,13 +120,49 @@ class SparkAccessibilityService : AccessibilityService() {
             }
             AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> {
                 handleWindowState(pkg)
-                scheduleDebouncedParse()
+                // Eager-parse Spark window-state changes: a brand-new offer card may appear
+                // and disappear faster than 350 ms in tight network conditions. Don't make
+                // the user wait on the debounce for the FIRST event after Spark transitions.
+                if (isSparkPackage(pkg)) {
+                    scheduleEagerParse()
+                } else {
+                    scheduleDebouncedParse()
+                }
             }
-            AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED -> {
+            AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED,
+            AccessibilityEvent.TYPE_WINDOWS_CHANGED -> {
                 scheduleDebouncedParse()
             }
             else -> return
         }
+    }
+
+    /**
+     * Run a parse on the next coroutine tick — no debounce delay. Used when Spark transitions
+     * (new activity / new dialog) and we want to capture any offer card that may be flashed
+     * for under 350 ms before the regular debounce would fire.
+     *
+     * Subsequent CONTENT_CHANGED events from the same screen continue to use the regular
+     * debounce, so we still get the "settled state" benefit for stable screens.
+     */
+    private fun scheduleEagerParse() {
+        pendingParseJob?.cancel()
+        pendingParseJob = scope.launch {
+            try {
+                runParseAndDispatch()
+            } catch (t: Throwable) {
+                Log.w(TAG, "eager parse failed", t)
+            }
+        }
+        scheduleStaleBackstop()
+    }
+
+    private fun eventTypeName(t: Int): String = when (t) {
+        AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> "WINDOW_STATE_CHANGED"
+        AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED -> "WINDOW_CONTENT_CHANGED"
+        AccessibilityEvent.TYPE_WINDOWS_CHANGED -> "WINDOWS_CHANGED"
+        AccessibilityEvent.TYPE_VIEW_CLICKED -> "VIEW_CLICKED"
+        else -> "type=$t"
     }
 
     private fun scheduleDebouncedParse() {
@@ -173,10 +222,31 @@ class SparkAccessibilityService : AccessibilityService() {
         }
 
         val parsed = OfferAccessibilityParser.parse(root)
-        Log.d(TAG, "parsed ${parsed.size} candidate offer(s)")
+        if (parsed.isEmpty()) {
+            // Loud log because this is the most common silent-failure mode: Spark IS the
+            // foreground package and the offer card IS visible, but our parser found nothing
+            // matching the "ACCEPT button + $ amount" anchor. Inspect the rawText snapshot
+            // to see what Spark actually rendered.
+            Log.w(
+                TAG,
+                "Spark root found but parser returned 0 cards — Spark UI may have changed " +
+                    "or offer card is in a different window. rootCls=${root.className?.toString().orEmpty()}",
+            )
+        } else {
+            Log.d(TAG, "parsed ${parsed.size} candidate offer(s) — first.raw='${parsed.first().rawText.take(120)}'")
+        }
 
         val valid = parsed.filter { RankedLiveOffer.isValid(it) }
-        Log.d(TAG, "valid ${valid.size} offer(s) after parser-contract filter")
+        if (parsed.isNotEmpty() && valid.isEmpty()) {
+            Log.w(
+                TAG,
+                "parsed ${parsed.size} candidate(s) but ALL failed the validity gate — " +
+                    "first parsed: pay=${parsed.first().pay} miles=${parsed.first().miles} " +
+                    "minutes=${parsed.first().minutes}",
+            )
+        } else {
+            Log.d(TAG, "valid ${valid.size} offer(s) after parser-contract filter")
+        }
 
         val ranked = if (valid.isEmpty()) emptyList() else rankOffers(valid, settings)
 
@@ -379,19 +449,22 @@ class SparkAccessibilityService : AccessibilityService() {
     private fun handleWindowState(pkg: String) {
         val looksLikeSpark = isSparkPackage(pkg)
 
-        SparkPresenceTracker.setForegroundIsSpark(looksLikeSpark)
-
         if (looksLikeSpark) {
+            // Cancellation + foreground mark is already done in onAccessibilityEvent for any
+            // Spark event of any type; this is just a defensive double-set.
+            SparkPresenceTracker.markSparkForeground()
             leaveDebounceJob?.cancel()
             leaveDebounceJob = null
         } else if (lastForegroundPackage?.let { isSparkPackage(it) } == true) {
+            // We left Spark for some other package. Don't flip presence yet — a transient
+            // overlay (notification shade, IME, peek window) will fire a Spark event again
+            // within milliseconds and cancel this job. Only confirmed-leave (no Spark events
+            // for LEAVE_DEBOUNCE_MS) actually marks the user as having left.
             leaveDebounceJob?.cancel()
             leaveDebounceJob = scope.launch {
                 delay(LEAVE_DEBOUNCE_MS)
-                if (!SparkPresenceTracker.isSparkInForeground()) {
-                    SparkPresenceTracker.markLeftSpark()
-                    // Verdict cancellation is owned by the engine's no-offer grace, not here.
-                }
+                Log.d(TAG, "leave-debounce confirmed: user left Spark")
+                SparkPresenceTracker.markLeftSpark()
             }
         }
         lastForegroundPackage = pkg
