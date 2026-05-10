@@ -66,6 +66,13 @@ class SparkAccessibilityService : AccessibilityService() {
     /** Most recent ACCEPT-rated capture, used by the click handler to start a Trip. */
     @Volatile private var lastAcceptCapture: AcceptCapture? = null
 
+    /**
+     * Last AccessibilityNodeInfo we saw rooted in the Spark package. Used as a fallback when
+     * `rootInActiveWindow` returns null after a debounce delay (which the Android docs
+     * confirm can happen during transitions). Stale-but-Spark is better than null.
+     */
+    @Volatile private var lastSparkEventSource: AccessibilityNodeInfo? = null
+
     private data class AcceptCapture(
         val offer: ParsedOffer,
         val score: Int,
@@ -86,6 +93,12 @@ class SparkAccessibilityService : AccessibilityService() {
         if (event == null) return
         val pkg = event.packageName?.toString().orEmpty()
         if (pkg == packageName) return
+
+        // Cache the latest Spark-rooted source so we have a fallback when rootInActiveWindow
+        // returns null mid-transition.
+        if (isSparkPackage(pkg)) {
+            event.source?.let { lastSparkEventSource = it }
+        }
 
         when (event.eventType) {
             AccessibilityEvent.TYPE_VIEW_CLICKED -> {
@@ -143,18 +156,18 @@ class SparkAccessibilityService : AccessibilityService() {
             return
         }
 
-        val root = withContext(Dispatchers.Main) { rootInActiveWindow }
+        val root = acquireSparkRoot()
         if (root == null) {
-            Log.d(TAG, "skip: no active window root")
+            Log.d(TAG, "no Spark root — letting engine consider us in no-offer state")
+            // The v4.6 silent-skip here meant the engine's no-offer grace never advanced when
+            // rootInActiveWindow returned null in a flurry — verdicts could persist forever.
+            // Tell the engine we see nothing right now, let its grace logic decide.
+            executeCommand(engine.onVisibleOffers(emptyList()))
             return
         }
 
         val rootPkg = root.packageName?.toString().orEmpty()
-        val rootIsSpark = rootPkg.contains("spark", ignoreCase = true) ||
-            rootPkg.contains("walmart", ignoreCase = true)
-        if (!rootIsSpark) {
-            // Not in Spark — ask the engine to consider us in the no-offer state. After grace,
-            // it'll Cancel the live verdict (if any).
+        if (!isSparkPackage(rootPkg)) {
             executeCommand(engine.onVisibleOffers(emptyList()))
             return
         }
@@ -185,6 +198,46 @@ class SparkAccessibilityService : AccessibilityService() {
     }
 
     /**
+     * Acquire the Spark accessibility-tree root with two fallbacks:
+     *   1. `rootInActiveWindow` if it points at Spark (the happy path).
+     *   2. `getWindows()`, looking for a window whose root is in the Spark package — covers
+     *      the case where Spark's offer card is in a separate Window and the active window is
+     *      a system overlay (shade peek, IME, etc.).
+     *   3. The cached `lastSparkEventSource` (the most recent `event.source` from a Spark
+     *      event) — covers the documented case where rootInActiveWindow returns null during
+     *      transitions.
+     *
+     * Returns null only if no Spark-rooted node is reachable at all.
+     */
+    private suspend fun acquireSparkRoot(): AccessibilityNodeInfo? {
+        // 1. rootInActiveWindow on the main thread.
+        val active = withContext(Dispatchers.Main) { rootInActiveWindow }
+        if (active != null && isSparkPackage(active.packageName?.toString().orEmpty())) {
+            return active
+        }
+
+        // 2. Walk getWindows() looking for a Spark window.
+        val fromWindows = withContext(Dispatchers.Main) {
+            try {
+                windows.firstOrNull { w ->
+                    val pkg = w.root?.packageName?.toString().orEmpty()
+                    isSparkPackage(pkg)
+                }?.root
+            } catch (_: Throwable) {
+                null
+            }
+        }
+        if (fromWindows != null) return fromWindows
+
+        // 3. Cached source from the most recent Spark event.
+        return lastSparkEventSource
+    }
+
+    private fun isSparkPackage(pkg: String): Boolean =
+        pkg.contains("spark", ignoreCase = true) ||
+            pkg.contains("walmart", ignoreCase = true)
+
+    /**
      * Execute the engine's command on the Android side: post, keep, or cancel. Also writes
      * capture rows when the command says to, and refreshes our `lastAcceptCapture` for
      * trip-start handoff.
@@ -201,6 +254,7 @@ class SparkAccessibilityService : AccessibilityService() {
                         OfferNotifier.RankedItem(it.offer, it.metrics, it.score)
                     },
                     shouldAlert = cmd.isFreshScreen,
+                    screenSignature = cmd.screenSignature,
                 )
                 if (cmd.captureThisScreen) {
                     insertCaptures(cmd.ranked)
@@ -323,17 +377,14 @@ class SparkAccessibilityService : AccessibilityService() {
     // ---------- Window-state tracking (used by the bg-alert nudge logic only) -----------
 
     private fun handleWindowState(pkg: String) {
-        val looksLikeSpark = pkg.contains("spark", ignoreCase = true) ||
-            pkg.contains("walmart", ignoreCase = true)
+        val looksLikeSpark = isSparkPackage(pkg)
 
         SparkPresenceTracker.setForegroundIsSpark(looksLikeSpark)
 
         if (looksLikeSpark) {
             leaveDebounceJob?.cancel()
             leaveDebounceJob = null
-        } else if (lastForegroundPackage?.let {
-                it.contains("spark", ignoreCase = true) || it.contains("walmart", ignoreCase = true)
-            } == true) {
+        } else if (lastForegroundPackage?.let { isSparkPackage(it) } == true) {
             leaveDebounceJob?.cancel()
             leaveDebounceJob = scope.launch {
                 delay(LEAVE_DEBOUNCE_MS)

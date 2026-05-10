@@ -1,5 +1,7 @@
 package com.sparkdecision.app.ui.single
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -14,25 +16,31 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.sparkdecision.app.ocr.OfferOcr
+import kotlinx.coroutines.launch
 import com.sparkdecision.app.data.ActiveTrip
 import com.sparkdecision.app.data.CalibrationStore
 import com.sparkdecision.app.data.SettingsStore
@@ -73,6 +81,40 @@ fun SingleOfferScreen(
     var heavy by remember { mutableStateOf(false) }
     var badWeather by remember { mutableStateOf(false) }
 
+    var ocrBusy by remember { mutableStateOf(false) }
+    var ocrError by remember { mutableStateOf<String?>(null) }
+    val coroutineScope = rememberCoroutineScope()
+    val pickImage = rememberLauncherForActivityResult(
+        ActivityResultContracts.GetContent()
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        ocrError = null
+        ocrBusy = true
+        coroutineScope.launch {
+            try {
+                val parsed = OfferOcr.extractFromImage(ctx, uri)
+                val first = parsed.firstOrNull { it.pay != null && it.pay > 0.0 }
+                    ?: parsed.firstOrNull()
+                if (first == null) {
+                    ocrError = "Couldn't find offer text in that screenshot."
+                } else {
+                    first.pay?.let { pay = "%.2f".format(it).trimEnd('0').trimEnd('.') }
+                    first.stops?.let { stops = it.toString() }
+                    first.miles?.let { sparkMiles = "%.1f".format(it) }
+                    first.minutes?.let { sparkMinutes = it.toString() }
+                    first.orderType?.let { type ->
+                        if (type.contains("Shopping", ignoreCase = true)) shopping = true
+                    }
+                    if (first.rawText.contains("Apartment", ignoreCase = true)) apartment = true
+                }
+            } catch (t: Throwable) {
+                ocrError = "OCR failed: ${t.message ?: t::class.java.simpleName}"
+            } finally {
+                ocrBusy = false
+            }
+        }
+    }
+
     val input = OfferInput(
         pay = pay.toDoubleOrNull() ?: 0.0,
         stops = stops.toIntOrNull() ?: 1,
@@ -101,10 +143,43 @@ fun SingleOfferScreen(
     ) {
         Text("Single Offer", style = MaterialTheme.typography.headlineMedium)
         Text(
-            "Type what the Spark offer card shows.",
+            "Type what the Spark offer card shows, or import a screenshot to autofill.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+        ) {
+            OutlinedButton(
+                onClick = { pickImage.launch("image/*") },
+                enabled = !ocrBusy,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.weight(1f),
+            ) {
+                if (ocrBusy) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        strokeWidth = 2.dp,
+                    )
+                    Spacer(Modifier.size(8.dp))
+                    Text("Reading screenshot...")
+                } else {
+                    Icon(Icons.Outlined.Image, null)
+                    Spacer(Modifier.size(8.dp))
+                    Text("Import screenshot")
+                }
+            }
+        }
+        ocrError?.let { err ->
+            Text(
+                err,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.error,
+            )
+        }
 
         // Decision card up top — it's the answer the user came here for.
         Card(
