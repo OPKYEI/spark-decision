@@ -30,9 +30,20 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.sparkdecision.app.data.CalibrationStore
 import com.sparkdecision.app.data.SettingsStore
 import com.sparkdecision.app.domain.Settings
+import com.sparkdecision.app.service.LogCapture
 import com.sparkdecision.app.ui.Format
 import com.sparkdecision.app.ui.components.LabeledNumberField
 import com.sparkdecision.app.ui.components.ToggleRow
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
 
 @Composable
 fun SettingsScreen(contentPadding: PaddingValues) {
@@ -337,6 +348,79 @@ fun SettingsScreen(contentPadding: PaddingValues) {
         Card(
             shape = RoundedCornerShape(20.dp),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+        ) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Diagnostics", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    "Capture the recent app log and share it. No ADB or developer mode " +
+                        "needed — the share sheet sends it via Phone Link, email, or any " +
+                        "messaging app.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+
+                var capturedLog by remember { mutableStateOf<String?>(null) }
+                var capturing by remember { mutableStateOf(false) }
+                val diagScope = rememberCoroutineScope()
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = {
+                            capturing = true
+                            diagScope.launch {
+                                val text = withContext(Dispatchers.IO) { LogCapture.capture() }
+                                capturedLog = text
+                                capturing = false
+                            }
+                        },
+                        enabled = !capturing,
+                    ) {
+                        Text(if (capturing) "Capturing…" else "Capture log")
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            val text = capturedLog ?: return@OutlinedButton
+                            LogCapture.shareLog(ctx, text)
+                        },
+                        enabled = capturedLog != null,
+                    ) {
+                        Text("Share")
+                    }
+                }
+
+                capturedLog?.let { log ->
+                    val lineCount = log.count { it == '\n' }
+                    Text(
+                        "$lineCount lines captured. Preview:",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    androidx.compose.material3.Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                    ) {
+                        Text(
+                            log.lines().takeLast(20).joinToString("\n"),
+                            style = MaterialTheme.typography.labelSmall,
+                            modifier = Modifier
+                                .padding(10.dp)
+                                .heightIn(max = 220.dp)
+                                .verticalScroll(rememberScrollState())
+                                .horizontalScroll(rememberScrollState()),
+                        )
+                    }
+                    Text(
+                        "Tap Share to send the full log.",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+
+        Card(
+            shape = RoundedCornerShape(20.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         ) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
