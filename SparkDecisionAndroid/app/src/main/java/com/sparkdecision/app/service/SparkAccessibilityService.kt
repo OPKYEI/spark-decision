@@ -1,7 +1,6 @@
 package com.sparkdecision.app.service
 
 import android.accessibilityservice.AccessibilityService
-import android.os.SystemClock
 import android.util.Log
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
@@ -14,10 +13,11 @@ import com.sparkdecision.app.data.SettingsStore
 import com.sparkdecision.app.domain.Calibration
 import com.sparkdecision.app.domain.Decision
 import com.sparkdecision.app.domain.OfferInput
-import com.sparkdecision.app.domain.OfferMetrics
-import com.sparkdecision.app.domain.ScoreResult
 import com.sparkdecision.app.domain.metrics
 import com.sparkdecision.app.domain.scoreBatch
+import com.sparkdecision.app.domain.live.LiveVerdictCommand
+import com.sparkdecision.app.domain.live.LiveVerdictEngine
+import com.sparkdecision.app.domain.live.RankedLiveOffer
 import com.sparkdecision.app.ocr.ParsedOffer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -29,65 +29,42 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * Reads pay/miles/minutes/stops/order-type out of the Spark Driver offer screen, scores it,
- * and posts a single LIVE verdict notification (ID = LIVE_VERDICT_NOTIFICATION_ID) that
- * updates in place as the screen evolves.
+ * Reads pay/miles/minutes/stops/order-type out of the Spark Driver offer screen, scores each
+ * offer, hands the ranked list to a pure [LiveVerdictEngine], and executes the resulting
+ * [LiveVerdictCommand].
  *
- * v4.5 architecture (live-verdict stability rewrite):
+ * v4.6 architecture:
  *
- *   1. Trailing debounce (PARSE_DEBOUNCE_MS): every accessibility event cancels and
- *      reschedules a 350ms parse. Partial Spark renders never produce a notification —
- *      only the final settled state does.
+ *  - This service is the I/O shell: trailing debounce, accessibility-tree walking, scoring,
+ *    notification posting, capture-row writing, and click handling.
+ *  - All policy about *when* to post / keep / cancel lives in [LiveVerdictEngine] — pure
+ *    Kotlin, no Android types, JVM-tested in `LiveVerdictEngineTest`.
  *
- *   2. Strong screen signature: each valid offer's signature is the SnoozeStore.keyFor
- *      output (cents + miles tenths + minutes + stops + type). Screen signature is the
- *      sorted list of those signatures joined by "/". Partial parser drift on the same
- *      screen produces the SAME signature, so we don't double-fire.
- *
- *   3. Single notification slot: OfferNotifier.LIVE_VERDICT_NOTIFICATION_ID. We always
- *      update that slot — never stack new ids.
- *
- *   4. Stale cancellation: if no parse with valid offers for STALE_GRACE_MS, the
- *      notification is cancelled and screen state cleared. Driven by a coroutine job
- *      rescheduled on every event.
- *
- *   5. Capture dedupe: rows are inserted ONLY when screenSignature changes from the last
- *      posted one. Repeated parses of the same screen don't bloat the Captures tab.
- *
- *   6. Window-state changes don't auto-cancel the verdict. The notification stays alive
- *      until the user taps Accept/Reject in Spark, taps Got it, or no valid offers are
- *      detected for STALE_GRACE_MS.
+ * Bug fix vs v4.5: validity gate is back to `pay > 0 AND (miles > 0 OR minutes > 0)`, matching
+ * the parser's contract. v4.5's stricter "all three positive" gate silently dropped any offer
+ * where Spark presented pay+miles in one frame and minutes a frame later, which is why v4.5
+ * stopped posting verdicts entirely on real devices.
  */
 class SparkAccessibilityService : AccessibilityService() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
-    // ---------- Live offer state machine --------------------------------------------------
+    private val engine = LiveVerdictEngine()
 
-    /** Sorted "/"-joined offer signatures of the screen we last posted/updated for. */
-    @Volatile private var lastPostedScreenSignature: String? = null
-
-    /** elapsedRealtime() of the last parse pass that returned ≥ 1 valid offer. */
-    @Volatile private var lastValidOffersSeenAt: Long = 0L
-
-    /** The pending debounced parse — cancelled & rescheduled on each event. */
+    /** Trailing-debounce parse — only the LAST event in a flurry actually parses. */
     @Volatile private var pendingParseJob: Job? = null
 
-    /** Stale-grace-period cancellation timer — clears the notification if no valid parses. */
-    @Volatile private var staleCancelJob: Job? = null
+    /** Backstop: if no events arrive for STALE_GRACE_MS, fire one empty parse so the engine
+     *  can hit its no-offer grace and decide to cancel. */
+    @Volatile private var staleBackstopJob: Job? = null
 
-    /** elapsedRealtime() of the last capture row insert per signature, for 90s in-mem dedupe. */
-    private val captureLastInsertAt = mutableMapOf<String, Long>()
-
-    /** Most recent ACCEPT-rated capture, used by the click handler to start a Trip. */
-    @Volatile private var lastAcceptCapture: AcceptCapture? = null
-
-    /** Foreground-leave debounce job for the auto-launch grace period. */
+    /** Foreground-leave debounce job (used by the bg-alert nudge logic, not the verdict). */
     @Volatile private var leaveDebounceJob: Job? = null
 
     @Volatile private var lastForegroundPackage: String? = null
 
-    private lateinit var snooze: SnoozeStore
+    /** Most recent ACCEPT-rated capture, used by the click handler to start a Trip. */
+    @Volatile private var lastAcceptCapture: AcceptCapture? = null
 
     private data class AcceptCapture(
         val offer: ParsedOffer,
@@ -97,7 +74,6 @@ class SparkAccessibilityService : AccessibilityService() {
 
     override fun onServiceConnected() {
         super.onServiceConnected()
-        snooze = SnoozeStore(applicationContext)
         OfferNotifier.ensureChannels(applicationContext)
         if (SettingsStore.get(applicationContext).current().watchingPip) {
             WatchingPip.show(applicationContext)
@@ -127,11 +103,6 @@ class SparkAccessibilityService : AccessibilityService() {
         }
     }
 
-    /**
-     * Each event cancels the pending parse and reschedules one PARSE_DEBOUNCE_MS later.
-     * Effect: a flurry of content-changed events fires only the LAST parse. No partial
-     * extractions, no double-posts.
-     */
     private fun scheduleDebouncedParse() {
         pendingParseJob?.cancel()
         pendingParseJob = scope.launch {
@@ -140,6 +111,25 @@ class SparkAccessibilityService : AccessibilityService() {
                 runParseAndDispatch()
             } catch (t: Throwable) {
                 Log.w(TAG, "parse failed", t)
+            }
+        }
+        scheduleStaleBackstop()
+    }
+
+    /**
+     * Backstop timer: if no further accessibility event arrives within STALE_GRACE_MS, run an
+     * empty-offer pass so the engine can decide whether to cancel the live verdict. Without
+     * this, the engine's no-offer grace only fires when an event happens to bring us to an
+     * empty state — which usually does happen, but we keep this as a hard guarantee.
+     */
+    private fun scheduleStaleBackstop() {
+        staleBackstopJob?.cancel()
+        staleBackstopJob = scope.launch {
+            delay(STALE_GRACE_MS + 200L)
+            try {
+                executeCommand(engine.onVisibleOffers(emptyList()))
+            } catch (t: Throwable) {
+                Log.w(TAG, "stale backstop failed", t)
             }
         }
     }
@@ -159,79 +149,68 @@ class SparkAccessibilityService : AccessibilityService() {
             return
         }
 
-        // Hard-skip if the active window isn't Spark/Walmart. Prevents parsing our own
-        // Captures tab (which contains "$X.XX X.X mi X min" formatted text), the system
-        // launcher, or any other foreground app.
         val rootPkg = root.packageName?.toString().orEmpty()
         val rootIsSpark = rootPkg.contains("spark", ignoreCase = true) ||
             rootPkg.contains("walmart", ignoreCase = true)
         if (!rootIsSpark) {
-            Log.d(TAG, "skip: root pkg=$rootPkg is not Spark/Walmart")
-            // Schedule the stale-cancel anyway — if Spark doesn't come back, the notification
-            // should clear.
-            scheduleStaleCancel()
+            // Not in Spark — ask the engine to consider us in the no-offer state. After grace,
+            // it'll Cancel the live verdict (if any).
+            executeCommand(engine.onVisibleOffers(emptyList()))
             return
         }
 
         val parsed = OfferAccessibilityParser.parse(root)
         Log.d(TAG, "parsed ${parsed.size} candidate offer(s)")
 
-        // Strict-validity filter — drops anything with non-positive pay/miles/minutes.
-        val valid = parsed.filter { off ->
-            val pay = off.pay
-            val miles = off.miles
-            val mins = off.minutes
-            pay != null && pay > 0.0 &&
-                miles != null && miles > 0.0 &&
-                mins != null && mins > 0
+        val valid = parsed.filter { RankedLiveOffer.isValid(it) }
+        Log.d(TAG, "valid ${valid.size} offer(s) after parser-contract filter")
+
+        val ranked = if (valid.isEmpty()) emptyList() else rankOffers(valid, settings)
+
+        val cmd = engine.onVisibleOffers(ranked)
+        Log.d(TAG, "engine cmd=${cmd::class.simpleName}")
+        executeCommand(cmd)
+
+        // Auto-accept fires only on a fresh single-offer screen.
+        if (cmd is LiveVerdictCommand.PostOrUpdate &&
+            cmd.isFreshScreen &&
+            cmd.ranked.size == 1 &&
+            settings.autoAcceptEnabled
+        ) {
+            val only = cmd.ranked.single()
+            if (only.score.decision == Decision.ACCEPT) {
+                maybeAutoAccept(root, only.offer, settings, store)
+            }
         }
-        Log.d(TAG, "valid ${valid.size} offer(s) after filter")
+    }
 
-        if (valid.isEmpty()) {
-            // Schedule (or extend) the stale-cancellation grace period. After STALE_GRACE_MS
-            // with no valid parses, the notification clears.
-            scheduleStaleCancel()
-            return
-        }
+    /**
+     * Execute the engine's command on the Android side: post, keep, or cancel. Also writes
+     * capture rows when the command says to, and refreshes our `lastAcceptCapture` for
+     * trip-start handoff.
+     */
+    private fun executeCommand(cmd: LiveVerdictCommand) {
+        val ctx = applicationContext
+        when (cmd) {
+            LiveVerdictCommand.Keep -> Unit
 
-        lastValidOffersSeenAt = SystemClock.elapsedRealtime()
-        scheduleStaleCancel()
+            is LiveVerdictCommand.PostOrUpdate -> {
+                OfferNotifier.postLiveVerdict(
+                    context = ctx,
+                    ranked = cmd.ranked.map {
+                        OfferNotifier.RankedItem(it.offer, it.metrics, it.score)
+                    },
+                    shouldAlert = cmd.isFreshScreen,
+                )
+                if (cmd.captureThisScreen) {
+                    insertCaptures(cmd.ranked)
+                }
+                updateLastAcceptCapture(cmd.ranked)
+            }
 
-        // Build ranked list (single or multi).
-        val ranked = rankOffers(valid, settings)
-        if (ranked.isEmpty()) return
-
-        // Build screen signature from sorted strong-key signatures of all valid offers.
-        val screenSig = buildScreenSignature(ranked)
-        Log.d(TAG, "screenSig='$screenSig' lastPosted='${lastPostedScreenSignature.orEmpty()}'")
-
-        if (screenSig == lastPostedScreenSignature) {
-            // Same screen as last time — no change, no notify, no DB write, no buzz.
-            Log.d(TAG, "skip: same screen signature")
-            return
-        }
-
-        val isFreshScreen = lastPostedScreenSignature == null
-        OfferNotifier.postLiveVerdict(
-            context = ctx,
-            ranked = ranked.map { OfferNotifier.RankedItem(it.first, it.second, it.third) },
-            shouldAlert = isFreshScreen,
-        )
-        Log.d(
-            TAG,
-            "posted live verdict — fresh=$isFreshScreen, allReject=${ranked.all { it.third.decision == Decision.REJECT }}",
-        )
-
-        insertCapturesIfNew(ranked, screenSig)
-        updateLastAcceptCapture(ranked)
-
-        lastPostedScreenSignature = screenSig
-
-        // Auto-accept fires only on truly new single-offer screens.
-        if (settings.autoAcceptEnabled && ranked.size == 1 && isFreshScreen) {
-            val (offer, _, score) = ranked.single()
-            if (score.decision == Decision.ACCEPT) {
-                maybeAutoAccept(root, offer, settings, store)
+            is LiveVerdictCommand.Cancel -> {
+                Log.d(TAG, "cancel: ${cmd.reason}")
+                OfferNotifier.cancelLiveVerdict(ctx)
             }
         }
     }
@@ -241,13 +220,13 @@ class SparkAccessibilityService : AccessibilityService() {
     private fun rankOffers(
         valid: List<ParsedOffer>,
         settings: com.sparkdecision.app.domain.Settings,
-    ): List<Triple<ParsedOffer, OfferMetrics, ScoreResult>> {
+    ): List<RankedLiveOffer> {
         val calibration =
             if (settings.useLearnedCalibration) CalibrationStore.state.value else Calibration.NONE
-        val computed = valid.mapNotNull { offer ->
-            val pay = offer.pay ?: return@mapNotNull null
-            val miles = offer.miles ?: return@mapNotNull null
-            val minutes = offer.minutes ?: return@mapNotNull null
+        val computed = valid.map { offer ->
+            val pay = offer.pay ?: 0.0
+            val miles = offer.miles ?: 0.0
+            val minutes = offer.minutes ?: 0
             val orderType = offer.orderType.orEmpty()
             val isShopping = orderType.contains("Shopping", ignoreCase = true)
             val input = OfferInput(
@@ -265,88 +244,46 @@ class SparkAccessibilityService : AccessibilityService() {
             )
             val m = input.metrics(settings, calibration)
             val s = scoreBatch(input, m)
-            Triple(offer, m, s)
+            RankedLiveOffer(offer, m, s)
         }
         return computed.sortedWith(
-            compareByDescending<Triple<ParsedOffer, OfferMetrics, ScoreResult>> { it.third.score }
-                .thenByDescending { it.second.payPerMile }
+            compareByDescending<RankedLiveOffer> { it.score.score }
+                .thenByDescending { it.metrics.payPerMile }
         )
     }
 
-    /** "/"-joined sorted strong signatures of every offer on the screen. */
-    private fun buildScreenSignature(
-        ranked: List<Triple<ParsedOffer, OfferMetrics, ScoreResult>>,
-    ): String {
-        return ranked.map { (offer, _, _) ->
-            snooze.keyFor(
-                pay = offer.pay ?: 0.0,
-                miles = offer.miles ?: 0.0,
-                minutes = offer.minutes ?: 0,
-                stops = offer.stops ?: 1,
-                orderType = offer.orderType.orEmpty(),
-            )
-        }.sorted().joinToString("/")
-    }
-
-    private suspend fun insertCapturesIfNew(
-        ranked: List<Triple<ParsedOffer, OfferMetrics, ScoreResult>>,
-        screenSig: String,
-    ) {
-        val now = SystemClock.elapsedRealtime()
-        val lastInsert = synchronized(captureLastInsertAt) { captureLastInsertAt[screenSig] }
-        if (lastInsert != null && now - lastInsert < CAPTURE_DEDUPE_MS) {
-            Log.d(TAG, "skip captures: same screenSig captured ${(now - lastInsert) / 1000}s ago")
-            return
-        }
-        synchronized(captureLastInsertAt) {
-            captureLastInsertAt[screenSig] = now
-            val cutoff = now - CAPTURE_DEDUPE_MS
-            captureLastInsertAt.entries.removeAll { it.value < cutoff && it.key != screenSig }
-        }
-
-        val dao = AppDatabase.get(applicationContext).capturedOfferDao()
-        val capturedAt = System.currentTimeMillis()
-        for ((offer, m, s) in ranked) {
-            val captured = CapturedOffer(
-                capturedAt = capturedAt,
-                pay = offer.pay ?: continue,
-                stops = offer.stops ?: 1,
-                sparkMiles = offer.miles ?: 0.0,
-                sparkMinutes = offer.minutes ?: 0,
-                orderType = offer.orderType.orEmpty(),
-                apartment = offer.rawText.contains("Apartment", ignoreCase = true),
-                rawText = offer.rawText,
-                decisionRaw = s.decision.name,
-                score = s.score,
-                payPerMile = m.payPerMile,
-                payPerHour = m.payPerHour,
-                cashAfterGas = m.cashAfterGas,
-                profitAfterVehicleCost = m.conservativeProfit,
-            )
-            runCatching { dao.insert(captured) }
-        }
-        Log.d(TAG, "inserted ${ranked.size} capture(s) for new screenSig")
-    }
-
-    private fun updateLastAcceptCapture(
-        ranked: List<Triple<ParsedOffer, OfferMetrics, ScoreResult>>,
-    ) {
-        ranked.firstOrNull { it.third.decision == Decision.ACCEPT }?.let { (offer, _, score) ->
-            lastAcceptCapture = AcceptCapture(offer, score.score, System.currentTimeMillis())
-        }
-    }
-
-    // ---------- Stale cancellation -------------------------------------------------------
-
-    private fun scheduleStaleCancel() {
-        staleCancelJob?.cancel()
-        staleCancelJob = scope.launch {
-            delay(STALE_GRACE_MS)
-            if (lastPostedScreenSignature != null) {
-                Log.d(TAG, "stale cancel: no valid offers for ${STALE_GRACE_MS}ms")
-                OfferNotifier.cancelLiveVerdict(applicationContext)
-                lastPostedScreenSignature = null
+    private fun insertCaptures(ranked: List<RankedLiveOffer>) {
+        scope.launch {
+            val dao = AppDatabase.get(applicationContext).capturedOfferDao()
+            val capturedAt = System.currentTimeMillis()
+            for (item in ranked) {
+                val pay = item.offer.pay ?: continue
+                val captured = CapturedOffer(
+                    capturedAt = capturedAt,
+                    pay = pay,
+                    stops = item.offer.stops ?: 1,
+                    sparkMiles = item.offer.miles ?: 0.0,
+                    sparkMinutes = item.offer.minutes ?: 0,
+                    orderType = item.offer.orderType.orEmpty(),
+                    apartment = item.offer.rawText.contains("Apartment", ignoreCase = true),
+                    rawText = item.offer.rawText,
+                    decisionRaw = item.score.decision.name,
+                    score = item.score.score,
+                    payPerMile = item.metrics.payPerMile,
+                    payPerHour = item.metrics.payPerHour,
+                    cashAfterGas = item.metrics.cashAfterGas,
+                    profitAfterVehicleCost = item.metrics.conservativeProfit,
+                )
+                runCatching { dao.insert(captured) }
             }
+            Log.d(TAG, "inserted ${ranked.size} capture(s)")
+        }
+    }
+
+    private fun updateLastAcceptCapture(ranked: List<RankedLiveOffer>) {
+        ranked.firstOrNull { it.score.decision == Decision.ACCEPT }?.let { item ->
+            lastAcceptCapture =
+                AcceptCapture(item.offer, item.score.score, System.currentTimeMillis())
         }
     }
 
@@ -360,8 +297,7 @@ class SparkAccessibilityService : AccessibilityService() {
         if (!isAccept && !isReject) return
 
         Log.d(TAG, "user click in Spark: accept=$isAccept reject=$isReject")
-        OfferNotifier.cancelLiveVerdict(applicationContext)
-        lastPostedScreenSignature = null
+        executeCommand(engine.onUserAcceptedOrRejected())
 
         if (!isAccept) return
         val ctx = applicationContext
@@ -392,10 +328,6 @@ class SparkAccessibilityService : AccessibilityService() {
 
         SparkPresenceTracker.setForegroundIsSpark(looksLikeSpark)
 
-        // We intentionally do NOT cancel the live verdict here. SystemUI overlays,
-        // notification shade pulldowns, app switcher peeks all fire WINDOW_STATE_CHANGED
-        // events — cancelling on those killed the verdict prematurely. The verdict is
-        // cancelled only via accept/reject click, "Got it", or stale-grace expiry.
         if (looksLikeSpark) {
             leaveDebounceJob?.cancel()
             leaveDebounceJob = null
@@ -407,7 +339,7 @@ class SparkAccessibilityService : AccessibilityService() {
                 delay(LEAVE_DEBOUNCE_MS)
                 if (!SparkPresenceTracker.isSparkInForeground()) {
                     SparkPresenceTracker.markLeftSpark()
-                    // Verdict cancellation is owned by stale-cancel + user-action paths.
+                    // Verdict cancellation is owned by the engine's no-offer grace, not here.
                 }
             }
         }
@@ -423,8 +355,9 @@ class SparkAccessibilityService : AccessibilityService() {
         store: SettingsStore,
     ) {
         val pay = offer.pay ?: return
-        val miles = offer.miles ?: return
-        val minutes = offer.minutes ?: return
+        val miles = offer.miles ?: 0.0
+        val minutes = offer.minutes ?: 0
+        if (miles <= 0.0 && minutes <= 0) return
         val isShopping = offer.orderType?.contains("Shopping", ignoreCase = true) == true
         val input = OfferInput(
             pay = pay, stops = offer.stops ?: 1,
@@ -442,8 +375,7 @@ class SparkAccessibilityService : AccessibilityService() {
         val score = scoreBatch(input, input.metrics(settings, calibration))
         if (score.decision != Decision.ACCEPT) return
 
-        val accepted = clickAccept(root)
-        if (accepted) {
+        if (clickAccept(root)) {
             Log.i(TAG, "auto-accepted: \$${pay} / $miles mi / $minutes min")
             if (settings.autoAcceptOneShot) {
                 store.update { it.copy(autoAcceptEnabled = false) }
@@ -494,20 +426,8 @@ class SparkAccessibilityService : AccessibilityService() {
     companion object {
         private const val TAG = "SparkA11yService"
 
-        /** Trailing debounce for parse — only the last event in a flurry actually parses. */
         private const val PARSE_DEBOUNCE_MS = 350L
-
-        /**
-         * After this long with no parse returning valid offers, cancel the live verdict.
-         * 1500 ms = ~3× the debounce, comfortably longer than any normal parse cycle so
-         * we don't false-cancel mid-render.
-         */
-        private const val STALE_GRACE_MS = 1500L
-
-        /** Per-screenSignature capture-row dedupe window. */
-        private const val CAPTURE_DEDUPE_MS = 90_000L
-
-        /** Foreground-leave grace (used by the bg-alert nudge logic, not the verdict). */
+        private const val STALE_GRACE_MS = LiveVerdictEngine.DEFAULT_NO_OFFER_GRACE_MS
         private const val LEAVE_DEBOUNCE_MS = 2_000L
     }
 }

@@ -63,4 +63,8 @@ dependencies {
     implementation 'com.google.mlkit:text-recognition:16.0.1'
 
     implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1'
+
+    // JVM unit tests for the pure live-verdict engine.
+    testImplementation 'org.jetbrains.kotlin:kotlin-test:2.0.21'
+    testImplementation 'junit:junit:4.13.2'
 }
