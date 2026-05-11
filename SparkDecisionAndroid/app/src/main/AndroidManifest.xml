@@ -31,23 +31,15 @@
             </intent-filter>
         </activity>
 
-        <receiver
-            android:name=".service.NotificationActionReceiver"
-            android:exported="false">
-            <intent-filter>
-                <action android:name="com.sparkdecision.app.action.DISMISS_OFFER" />
-            </intent-filter>
-        </receiver>
-
-        <service
-            android:name=".service.SparkNotificationListenerService"
-            android:label="@string/app_name"
-            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"
-            android:exported="false">
-            <intent-filter>
-                <action android:name="android.service.notification.NotificationListenerService" />
-            </intent-filter>
-        </service>
+        <!--
+          v3.1 baseline: NotificationActionReceiver and SparkNotificationListenerService
+          intentionally NOT registered. They existed in v4.x for the "Got it" action and the
+          background nudge feature. After v4.9 caused observed harm to the official Spark
+          app (extended connectivity issues requiring a Spark reinstall, traced to
+          unscoped "accept" click injection from maybeAutoAccept and over-permissive
+          notification observation), v3.1 returns to v3.0's read-only model: parse, score,
+          notify. Nothing else.
+        -->
 
         <service
             android:name=".service.SparkAccessibilityService"
