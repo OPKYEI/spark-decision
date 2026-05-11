@@ -110,9 +110,7 @@ class SparkAccessibilityService : AccessibilityService() {
             extraMinutes = if (isShopping) settings.defaultExtraShoppingMinutes else 0,
             orderType = offer.orderType.orEmpty(),
             shopping = isShopping,
-            heavy = false,
             apartment = offer.rawText.contains("Apartment", ignoreCase = true),
-            badWeather = false,
             roundTrip = settings.defaultRoundTrip,
         )
         val metrics = input.metrics(settings)

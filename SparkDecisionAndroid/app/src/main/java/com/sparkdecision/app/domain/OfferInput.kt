@@ -12,8 +12,11 @@ data class OfferInput(
     val extraMinutes: Int = 0,
     val orderType: String = "",
     val shopping: Boolean = false,
-    val heavy: Boolean = false,
     val apartment: Boolean = false,
-    val badWeather: Boolean = false,
     val roundTrip: Boolean = true,
 )
+// Note: `heavy` and `badWeather` were dropped in v3.2. The accessibility auto-capture path
+// hardcoded both to false (no way to detect them from the offer card) and the manual-entry
+// toggles in Single mode were rarely used. Removing them simplifies the input surface
+// without changing real verdict accuracy.
+

@@ -15,9 +15,7 @@ data class OfferEntry(
     val extraMinutes: String = "0",
     val orderType: String = "",
     val shopping: Boolean = false,
-    val heavy: Boolean = false,
     val apartment: Boolean = false,
-    val badWeather: Boolean = false,
     val roundTrip: Boolean = true,
     /** Toggled per-card to expand the inline editor on Ranked screen. */
     val expanded: Boolean = false,
@@ -30,9 +28,7 @@ data class OfferEntry(
         extraMinutes = extraMinutes.toIntOrNull() ?: 0,
         orderType = orderType,
         shopping = shopping,
-        heavy = heavy,
         apartment = apartment,
-        badWeather = badWeather,
         roundTrip = roundTrip,
     )
 

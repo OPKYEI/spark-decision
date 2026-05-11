@@ -40,8 +40,6 @@ fun OfferEditor(
         Text("Conditions", style = MaterialTheme.typography.labelLarge)
         ToggleRow("Round-trip miles (Spark × 2)", entry.roundTrip) { onChange(entry.copy(roundTrip = !entry.roundTrip)) }
         ToggleRow("Shopping order", entry.shopping) { onChange(entry.copy(shopping = !entry.shopping)) }
-        ToggleRow("Heavy or many items", entry.heavy) { onChange(entry.copy(heavy = !entry.heavy)) }
         ToggleRow("Apartment / confusing drop-off", entry.apartment) { onChange(entry.copy(apartment = !entry.apartment)) }
-        ToggleRow("Bad weather / night", entry.badWeather) { onChange(entry.copy(badWeather = !entry.badWeather)) }
     }
 }

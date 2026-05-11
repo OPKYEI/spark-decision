@@ -392,9 +392,7 @@ private fun buildWarningChips(
 
         // User flags
         if (input.shopping) add("Shopping")
-        if (input.heavy) add("Heavy")
         if (input.apartment) add("Apartment")
-        if (input.badWeather) add("Bad weather")
     }.take(6) // Cap so cards stay clean.
 }
 
@@ -416,14 +414,11 @@ private fun QuickAdjustRow(entry: OfferEntry, onChange: (OfferEntry) -> Unit) {
         QuickActionChip(label = "+10 min", on = false) {
             onChange(entry.copy(extraMinutes = (currentExtra + 10).toString()))
         }
-        QuickActionChip(label = "Heavy", on = entry.heavy) {
-            onChange(entry.copy(heavy = !entry.heavy))
+        QuickActionChip(label = "Shopping", on = entry.shopping) {
+            onChange(entry.copy(shopping = !entry.shopping))
         }
         QuickActionChip(label = "Apt", on = entry.apartment) {
             onChange(entry.copy(apartment = !entry.apartment))
-        }
-        QuickActionChip(label = "Weather", on = entry.badWeather) {
-            onChange(entry.copy(badWeather = !entry.badWeather))
         }
     }
 }

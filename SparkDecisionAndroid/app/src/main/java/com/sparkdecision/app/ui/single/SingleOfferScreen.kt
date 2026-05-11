@@ -78,8 +78,6 @@ fun SingleOfferScreen(
     var roundTrip by remember(settings) { mutableStateOf(settings.defaultRoundTrip) }
     var shopping by remember { mutableStateOf(true) }
     var apartment by remember { mutableStateOf(false) }
-    var heavy by remember { mutableStateOf(false) }
-    var badWeather by remember { mutableStateOf(false) }
 
     var ocrBusy by remember { mutableStateOf(false) }
     var ocrError by remember { mutableStateOf<String?>(null) }
@@ -123,9 +121,7 @@ fun SingleOfferScreen(
         extraMinutes = extraMinutes.toIntOrNull() ?: 0,
         orderType = if (shopping) "Shopping" else "",
         shopping = shopping,
-        heavy = heavy,
         apartment = apartment,
-        badWeather = badWeather,
         roundTrip = roundTrip,
     )
     val metrics = input.metrics(settings, calibration)
@@ -300,8 +296,6 @@ fun SingleOfferScreen(
                 ToggleRow("Round-trip miles (Spark × 2)", roundTrip) { roundTrip = !roundTrip }
                 ToggleRow("Shopping order", shopping) { shopping = !shopping }
                 ToggleRow("Apartment / stairs / confusing drop-off", apartment) { apartment = !apartment }
-                ToggleRow("Heavy or many items", heavy) { heavy = !heavy }
-                ToggleRow("Bad weather / night / unsafe area", badWeather) { badWeather = !badWeather }
             }
         }
 
