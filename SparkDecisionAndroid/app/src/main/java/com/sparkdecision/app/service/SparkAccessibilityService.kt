@@ -54,8 +54,17 @@ class SparkAccessibilityService : AccessibilityService() {
 
         val pkg = event.packageName?.toString().orEmpty()
         if (pkg == packageName) return
+        // v3.4: hard package gate. The v3.0 baseline read from any non-self window, so any
+        // app whose screen happened to contain "$X.XX ... X mi ... X min" text got parsed as
+        // an offer (real user report: 3 phantom captures of identical $30/20mi/21min/1 stop
+        // while Walmart was closed). Restrict parsing to Spark/Walmart windows only.
+        if (!isSparkPackage(pkg)) return
 
         val root = rootInActiveWindow ?: return
+        // Defence in depth: the active window's root must also be Spark. The packageName
+        // on the event can lag behind the foreground window briefly during transitions.
+        val rootPkg = root.packageName?.toString().orEmpty()
+        if (!isSparkPackage(rootPkg)) return
 
         scope.launch {
             try {
@@ -142,6 +151,15 @@ class SparkAccessibilityService : AccessibilityService() {
 
         OfferNotifier.post(applicationContext, offer, metrics, score, key)
     }
+
+    /**
+     * True when [pkg] looks like the Walmart Spark Driver app's package. Spark has shipped
+     * under multiple package names historically, so we match on substrings rather than an
+     * exact equality.
+     */
+    private fun isSparkPackage(pkg: String): Boolean =
+        pkg.contains("spark", ignoreCase = true) ||
+            pkg.contains("walmart", ignoreCase = true)
 
     /**
      * Stable dedup key: pay (cents) + miles (rounded to whole) + stops + normalized type.

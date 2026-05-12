@@ -37,20 +37,21 @@ object OfferAccessibilityParser {
         val acceptNodes = mutableListOf<AccessibilityNodeInfo>()
         collectByText(root, "accept", acceptNodes)
 
+        // v3.4: removed the "no Accept button → scan the whole window" fallback. That
+        // fallback would opportunistically match any `$X.XX ... X mi ... X min` pattern in
+        // the window — including Spark's "no offers right now" screen, residual cards from
+        // earlier, or any other text on screen — and report it as a fresh offer. Real Spark
+        // offer cards always have an ACCEPT button as their anchor; if we don't see one,
+        // there's no offer to parse.
+        if (acceptNodes.isEmpty()) return emptyList()
+
         val cards = mutableListOf<ParsedOffer>()
         val seen = mutableSetOf<String>()
-
-        if (acceptNodes.isNotEmpty()) {
-            for (accept in acceptNodes) {
-                val cardRoot = findCardRoot(accept) ?: continue
-                val card = extract(cardRoot) ?: continue
-                val sig = "${card.pay}|${card.miles}|${card.minutes}|${card.stops}"
-                if (seen.add(sig)) cards += card
-            }
-        }
-
-        if (cards.isEmpty()) {
-            extract(root)?.let { cards += it }
+        for (accept in acceptNodes) {
+            val cardRoot = findCardRoot(accept) ?: continue
+            val card = extract(cardRoot) ?: continue
+            val sig = "${card.pay}|${card.miles}|${card.minutes}|${card.stops}"
+            if (seen.add(sig)) cards += card
         }
         return cards
     }
