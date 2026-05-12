@@ -2,6 +2,7 @@ package com.sparkdecision.app.ui.captures
 
 import android.content.ComponentName
 import android.content.Intent
+import android.os.Build
 import android.provider.Settings
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -104,12 +105,19 @@ fun CapturesScreen(
 
         if (captures.isNotEmpty()) {
             item {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     Text(
                         "Recent",
                         style = MaterialTheme.typography.titleMedium,
                         modifier = Modifier.weight(1f),
                     )
+                    OutlinedButton(
+                        onClick = { shareCaptures(ctx, captures) },
+                        shape = RoundedCornerShape(14.dp),
+                    ) { Text("Share") }
                     OutlinedButton(
                         onClick = viewModel::clearAll,
                         shape = RoundedCornerShape(14.dp),
@@ -196,5 +204,57 @@ private fun openAccessibilitySettings(context: android.content.Context) {
     // Bonus: if the user prefers, route them to the *exact* service screen on supported OEMs.
     @Suppress("UNUSED_VARIABLE")
     val target = ComponentName(context, SparkAccessibilityService::class.java)
+}
+
+/**
+ * Build a tab-separated text bundle of recent captures and open the system share sheet so the
+ * user can send it via Phone Link / email / Drive. Preserves the same column shape a person
+ * would expect to paste into a spreadsheet — date, decision, pay, miles, minutes, stops, type,
+ * $/mi, $/hr, cash after gas, profit. No PII, just trip economics.
+ */
+private fun shareCaptures(context: android.content.Context, captures: List<CapturedOffer>) {
+    val df = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US)
+    val header = listOf(
+        "captured_at", "decision", "pay", "miles", "minutes", "stops", "type",
+        "pay_per_mile", "pay_per_hour", "cash_after_gas", "profit_after_vehicle_cost",
+    ).joinToString("\t")
+
+    val rows = captures.joinToString("\n") { c ->
+        listOf(
+            df.format(Date(c.capturedAt)),
+            c.decisionRaw,
+            "%.2f".format(c.pay),
+            "%.1f".format(c.sparkMiles),
+            c.sparkMinutes.toString(),
+            c.stops.toString(),
+            c.orderType.ifBlank { "-" },
+            "%.2f".format(c.payPerMile),
+            "%.2f".format(c.payPerHour),
+            "%.2f".format(c.cashAfterGas),
+            "%.2f".format(c.profitAfterVehicleCost),
+        ).joinToString("\t")
+    }
+
+    val capturedAt = df.format(Date())
+    val body = buildString {
+        appendLine("Spark Decision — captured offers")
+        appendLine("Exported: $capturedAt")
+        appendLine("Device: ${Build.MANUFACTURER} ${Build.MODEL} (Android ${Build.VERSION.RELEASE})")
+        appendLine("Rows: ${captures.size}")
+        appendLine()
+        appendLine(header)
+        if (rows.isNotEmpty()) appendLine(rows)
+    }
+
+    val intent = Intent(Intent.ACTION_SEND).apply {
+        type = "text/plain"
+        putExtra(Intent.EXTRA_SUBJECT, "Spark Decision captures $capturedAt")
+        putExtra(Intent.EXTRA_TEXT, body)
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+    val chooser = Intent.createChooser(intent, "Share captures").apply {
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+    runCatching { context.startActivity(chooser) }
 }
 

@@ -91,7 +91,13 @@ class SparkAccessibilityService : AccessibilityService() {
         synchronized(recentDedup) {
             val lastSeen = recentDedup[key]
             if (lastSeen != null && now - lastSeen < DEDUP_TTL_MS) {
-                // Same offer re-parsed within the dedup window — parser drift, suppress.
+                // Same offer still visible — refresh the timestamp so suppression extends as
+                // long as we keep seeing it. Without this, a 10-second TTL counted from FIRST
+                // sighting silently let through a new notification every 11–22 seconds while
+                // the user was staring at the offer card (real-world bug, May 2026 log).
+                // Semantics: TTL means "haven't seen this offer in X seconds", not "first
+                // seen X seconds ago".
+                recentDedup[key] = now
                 return
             }
             recentDedup[key] = now
