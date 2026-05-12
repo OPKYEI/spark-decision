@@ -4,14 +4,16 @@ An Android helper app for Walmart Spark Drivers. Reads each offer card as it app
 
 ## Recommended build
 
-**v3.1 (`android-v3.1-dedup-fix`) is the current stable, recommended build.**
-- One notification per real offer (dedup key excludes the drifting `minutes` field).
+**v3.4 (`android-v3.4-spark-package-gate`) is the current stable, recommended build.**
+- One notification per real offer (dedup TTL refreshes on every sighting, so an offer card visible for minutes only fires once).
+- Hard Spark-package gate: parser only runs when Spark/Walmart is the active window — no more phantom captures of unrelated apps' UI text.
+- Recalibrated $/mile thresholds aligned with one-way community benchmarks (catches good offers v3.0 was rejecting).
 - 60-second auto-dismiss so you never act on a stale verdict.
 - Read-only: parses Spark's offer screen and posts a notification. Does not auto-accept, does not inject clicks into Spark, does not observe Spark's notifications.
 
-Latest APK: <https://github.com/OPKYEI/spark-decision/releases/tag/android-v3.1-dedup-fix>
+Latest APK: <https://github.com/OPKYEI/spark-decision/releases/tag/android-v3.4-spark-package-gate>
 
-## What's also in v3.1
+## What's also in v3.4
 
 - Single-offer manual calculator with **screenshot import** (OCRs a Spark offer screenshot and pre-fills the form).
 - Batch ranking screen for comparing multiple offers.
@@ -24,9 +26,12 @@ Latest APK: <https://github.com/OPKYEI/spark-decision/releases/tag/android-v3.1-
 
 | Tag | Status | Notes |
 |---|---|---|
-| `android-v3.1-dedup-fix` | **Stable, recommended** | One notification per offer + auto-dismiss safety net. Read-only baseline. |
+| `android-v3.4-spark-package-gate` | **Stable, recommended** | Hard Spark-only parsing gate + parser hardening. Field-confirmed stable on real shifts. |
+| `android-v3.3-dedup-ttl-refresh` | Stable predecessor | TTL refresh-on-sighting fix + Captures Share button. |
+| `android-v3.2-math-recalibration` | Stable predecessor | $/mile thresholds and stops/long-trip penalties recalibrated; dead `heavy`/`badWeather` inputs dropped. |
+| `android-v3.1-dedup-fix` | Stable predecessor | First build that delivered one notification per offer reliably. |
 | `android-v3.0-autocapture-initial` | Stable predecessor | Worked reliably but produced duplicate notifications on parser drift. |
-| `android-v4.0` through `v4.9` | **Deprecated** | Cascading regressions. v4.5–v4.7 silenced the verdict entirely; v4.9 silently injected clicks into Spark's UI over hours and broke the official Spark app's session state. Tags retained for git archaeology only. |
+| `android-v4.0` through `v4.9` | **Deprecated** | Cascading regressions. v4.5–v4.7 silenced the verdict entirely; v4.9 silently injected clicks into Spark's UI over hours and broke the official Spark app's session state. Tags retained for git archaeology only — do not install. |
 
 ## Architecture
 
