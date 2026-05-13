@@ -136,21 +136,31 @@ fun TripsScreen(
         item { StatsCard(stats) }
 
         item {
-            OutlinedButton(
-                onClick = {
-                    if (trips.isNotEmpty()) {
-                        val s = SettingsStore.get(ctx).current()
-                        val intent = CsvExporter.writeAndShare(ctx, trips, s.gasPricePerGallon, s.mpg, s.vehicleCostPerMile)
-                        ctx.startActivity(Intent.createChooser(intent, "Export trips CSV"))
-                    }
-                },
-                enabled = trips.isNotEmpty(),
-                modifier = Modifier.fillMaxWidth().height(48.dp),
-                shape = RoundedCornerShape(14.dp),
-            ) {
-                Icon(Icons.Outlined.FileDownload, null)
-                Spacer(Modifier.size(6.dp))
-                Text("Export CSV")
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(
+                    onClick = {
+                        if (trips.isNotEmpty()) {
+                            val s = SettingsStore.get(ctx).current()
+                            val intent = CsvExporter.writeAndShare(ctx, trips, s.gasPricePerGallon, s.mpg, s.vehicleCostPerMile)
+                            ctx.startActivity(Intent.createChooser(intent, "Export trips CSV"))
+                        }
+                    },
+                    enabled = trips.isNotEmpty(),
+                    modifier = Modifier.weight(1f).height(48.dp),
+                    shape = RoundedCornerShape(14.dp),
+                ) {
+                    Icon(Icons.Outlined.FileDownload, null)
+                    Spacer(Modifier.size(6.dp))
+                    Text("Export CSV")
+                }
+                OutlinedButton(
+                    onClick = { shareMoneySplitSummary(ctx, moneySplit) },
+                    enabled = moneySplit.completedTrips > 0,
+                    modifier = Modifier.weight(1f).height(48.dp),
+                    shape = RoundedCornerShape(14.dp),
+                ) {
+                    Text("Share summary")
+                }
             }
         }
 
@@ -617,4 +627,34 @@ private fun formatElapsed(ms: Long): String {
     val s = totalSec % 60
     return if (h > 0) String.format(Locale.US, "%d:%02d:%02d", h, m, s)
     else String.format(Locale.US, "%d:%02d", m, s)
+}
+
+/**
+ * Build a one-paragraph plain-text summary of the current period's money split and open the
+ * share sheet. Friends-feedback friendly: paste into chat, email, anywhere. v3.10 may add a
+ * rendered card image for visual sharing; for v3.9 the text version covers the common case.
+ */
+private fun shareMoneySplitSummary(ctx: android.content.Context, stats: MoneySplitStats) {
+    val hours = stats.activeMinutes / 60.0
+    val perHour = if (hours > 0) stats.grossPay / hours else 0.0
+    val perMile = if (stats.actualMiles > 0) stats.grossPay / stats.actualMiles else 0.0
+    val body = buildString {
+        appendLine("Spark Decision — ${stats.period.label}")
+        appendLine("${stats.completedTrips} trip${if (stats.completedTrips == 1) "" else "s"} · ${"%.1f".format(stats.actualMiles)} mi · ${stats.activeMinutes} min active")
+        appendLine("Earned: $${"%.2f".format(stats.grossPay)} · \$${"%.2f".format(perMile)}/mi · \$${"%.2f".format(perHour)}/hr")
+        appendLine("Gas reserve: $${"%.2f".format(stats.gasReserve)}")
+        appendLine("Car reserve: $${"%.2f".format(stats.carReserve)}")
+        if (stats.taxReserve > 0.0) appendLine("Tax reserve: $${"%.2f".format(stats.taxReserve)}")
+        appendLine("Safe to spend: $${"%.2f".format(stats.safeToSpend)}")
+    }
+    val intent = Intent(Intent.ACTION_SEND).apply {
+        type = "text/plain"
+        putExtra(Intent.EXTRA_SUBJECT, "Spark Decision — ${stats.period.label}")
+        putExtra(Intent.EXTRA_TEXT, body)
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+    val chooser = Intent.createChooser(intent, "Share summary").apply {
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+    runCatching { ctx.startActivity(chooser) }
 }

@@ -26,7 +26,9 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TimePicker
 import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -133,6 +135,7 @@ fun ActiveTripBanner(onEnd: (ActiveTrip, Double) -> Unit) {
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ActiveTripSheetContent(
     trip: ActiveTrip,
@@ -145,6 +148,8 @@ private fun ActiveTripSheetContent(
     var showEndPrompt by remember { mutableStateOf(false) }
     var endOdoError by remember { mutableStateOf<String?>(null) }
     var showCancelConfirm by remember { mutableStateOf(false) }
+    /** Phase being edited. null = no editor. Identified by enum so we know which setter to call. */
+    var editingPhase by remember { mutableStateOf<EditablePhase?>(null) }
 
     Column(
         modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
@@ -171,20 +176,38 @@ private fun ActiveTripSheetContent(
         }
 
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-        Text("Phases", style = MaterialTheme.typography.labelLarge)
-        PhaseRow("Start", true, "Trip started")
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Phases", style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
+            Text(
+                "Tap any time to adjust",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        PhaseRow("Start", true, "Trip started", onClick = null)
         PhaseRow(
             "Arrived at store",
             trip.arrivedAtStoreAt != null,
             trip.arrivedAtStoreAt?.let { Format.shortTime(it) },
+            onClick = if (trip.arrivedAtStoreAt != null) {
+                { editingPhase = EditablePhase.ArrivedAtStore }
+            } else null,
         )
         PhaseRow(
             "Left the store",
             trip.leftStoreAt != null,
             trip.leftStoreAt?.let { Format.shortTime(it) },
+            onClick = if (trip.leftStoreAt != null) {
+                { editingPhase = EditablePhase.LeftStore }
+            } else null,
         )
         trip.dropOffMillis.forEachIndexed { idx, t ->
-            PhaseRow("Drop-off ${idx + 1} of ${trip.stops}", true, Format.shortTime(t))
+            PhaseRow(
+                "Drop-off ${idx + 1} of ${trip.stops}",
+                true,
+                Format.shortTime(t),
+                onClick = { editingPhase = EditablePhase.DropOff(idx) },
+            )
         }
 
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -263,6 +286,55 @@ private fun ActiveTripSheetContent(
         }
     }
 
+    editingPhase?.let { phaseBeingEdited ->
+        val originalEpoch = when (phaseBeingEdited) {
+            EditablePhase.ArrivedAtStore -> trip.arrivedAtStoreAt
+            EditablePhase.LeftStore -> trip.leftStoreAt
+            is EditablePhase.DropOff -> trip.dropOffMillis.getOrNull(phaseBeingEdited.index)
+        } ?: return@let
+        val cal = java.util.Calendar.getInstance().apply { timeInMillis = originalEpoch }
+        val pickerState = rememberTimePickerState(
+            initialHour = cal.get(java.util.Calendar.HOUR_OF_DAY),
+            initialMinute = cal.get(java.util.Calendar.MINUTE),
+            is24Hour = false,
+        )
+        AlertDialog(
+            onDismissRequest = { editingPhase = null },
+            title = { Text("Adjust phase time") },
+            text = {
+                Column {
+                    Text(
+                        "Originally recorded at ${Format.shortTime(originalEpoch)}.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.size(8.dp))
+                    TimePicker(state = pickerState)
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    val newEpoch = java.util.Calendar.getInstance().apply {
+                        timeInMillis = originalEpoch
+                        set(java.util.Calendar.HOUR_OF_DAY, pickerState.hour)
+                        set(java.util.Calendar.MINUTE, pickerState.minute)
+                        set(java.util.Calendar.SECOND, 0)
+                        set(java.util.Calendar.MILLISECOND, 0)
+                    }.timeInMillis
+                    when (val p = phaseBeingEdited) {
+                        EditablePhase.ArrivedAtStore -> store.setArrivedAtStoreAt(newEpoch)
+                        EditablePhase.LeftStore -> store.setLeftStoreAt(newEpoch)
+                        is EditablePhase.DropOff -> store.setDropOffAt(p.index, newEpoch)
+                    }
+                    editingPhase = null
+                }) { Text("Save") }
+            },
+            dismissButton = {
+                TextButton(onClick = { editingPhase = null }) { Text("Cancel") }
+            },
+        )
+    }
+
     if (showCancelConfirm) {
         AlertDialog(
             onDismissRequest = { showCancelConfirm = false },
@@ -289,8 +361,11 @@ private fun ActiveTripSheetContent(
 }
 
 @Composable
-private fun PhaseRow(label: String, done: Boolean, when_: String?) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
+private fun PhaseRow(label: String, done: Boolean, when_: String?, onClick: (() -> Unit)?) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = if (onClick != null) Modifier.clickable { onClick() } else Modifier,
+    ) {
         Surface(
             modifier = Modifier.size(10.dp),
             shape = RoundedCornerShape(50),
@@ -306,6 +381,12 @@ private fun PhaseRow(label: String, done: Boolean, when_: String?) {
             )
         }
     }
+}
+
+private sealed interface EditablePhase {
+    data object ArrivedAtStore : EditablePhase
+    data object LeftStore : EditablePhase
+    data class DropOff(val index: Int) : EditablePhase
 }
 
 private enum class Phase(private val pre: String) {

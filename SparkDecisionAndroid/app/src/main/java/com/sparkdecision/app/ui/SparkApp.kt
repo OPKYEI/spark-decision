@@ -22,6 +22,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -29,12 +30,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.sparkdecision.app.data.ActiveTrip
+import com.sparkdecision.app.data.CapturedOffer
 import com.sparkdecision.app.data.PendingOfferStart
 import com.sparkdecision.app.ui.batch.BatchScreen
 import com.sparkdecision.app.ui.batch.BatchViewModel
 import com.sparkdecision.app.ui.captures.CapturesScreen
 import com.sparkdecision.app.ui.settings.SettingsScreen
 import com.sparkdecision.app.ui.single.SingleOfferScreen
+import com.sparkdecision.app.ui.components.OnboardingDialog
+import com.sparkdecision.app.ui.components.PermissionsBanner
 import com.sparkdecision.app.ui.theme.SparkDecisionTheme
 import com.sparkdecision.app.ui.trip.ActiveTripBanner
 import com.sparkdecision.app.ui.trip.StartTripDialog
@@ -63,6 +67,11 @@ fun SparkApp(
         val batchVm: BatchViewModel = viewModel()
         val tripsVm: TripsViewModel = viewModel()
         val activeTripState by tripsVm.active.collectAsStateWithLifecycle()
+        // v3.9: in-app "start trip from this capture" path — when the user forgot to tap the
+        // verdict notification at the time. Feeds the same StartTripDialog as the intent-tap
+        // flow, so the codepath after the dialog is identical.
+        var localPendingOffer by remember { mutableStateOf<PendingOfferStart?>(null) }
+        val effectivePending = pendingOffer ?: localPendingOffer
 
         // Route incoming share-intent screenshots into the batch importer and switch tabs.
         LaunchedEffect(sharedImages) {
@@ -76,13 +85,16 @@ fun SparkApp(
         Scaffold(
             modifier = Modifier.fillMaxSize(),
             topBar = {
-                TopAppBar(
-                    title = { Text("Spark Decision") },
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = MaterialTheme.colorScheme.background,
-                        titleContentColor = MaterialTheme.colorScheme.onBackground,
-                    ),
-                )
+                Column {
+                    PermissionsBanner()
+                    TopAppBar(
+                        title = { Text("Spark Decision") },
+                        colors = TopAppBarDefaults.topAppBarColors(
+                            containerColor = MaterialTheme.colorScheme.background,
+                            titleContentColor = MaterialTheme.colorScheme.onBackground,
+                        ),
+                    )
+                }
             },
             bottomBar = {
                 Column {
@@ -114,23 +126,43 @@ fun SparkApp(
             when (tab) {
                 Tab.Single -> SingleOfferScreen(onStartTrip = onStart, contentPadding = padding)
                 Tab.Batch -> BatchScreen(onStartTrip = onStart, contentPadding = padding, viewModel = batchVm)
-                Tab.Captures -> CapturesScreen(contentPadding = padding)
+                Tab.Captures -> CapturesScreen(
+                    contentPadding = padding,
+                    onStartTripFromCapture = { capture: CapturedOffer ->
+                        localPendingOffer = PendingOfferStart(
+                            pay = capture.pay,
+                            miles = capture.sparkMiles,
+                            minutes = capture.sparkMinutes,
+                            stops = capture.stops,
+                            orderType = capture.orderType,
+                            decisionScore = capture.score,
+                            decisionLabel = capture.decisionRaw,
+                        )
+                    },
+                )
                 Tab.Trips -> TripsScreen(contentPadding = padding, viewModel = tripsVm)
                 Tab.Settings -> SettingsScreen(contentPadding = padding)
             }
         }
 
-        // Notification-tap → Start Trip dialog. Shown over the current tab so the user keeps
-        // their context. Dismissing or starting both clear the pendingOffer back in MainActivity.
-        if (pendingOffer != null) {
+        // Notification-tap or in-app "start trip from a capture" → Start Trip dialog. Shown
+        // over the current tab so the user keeps their context. Dismissing or starting clears
+        // both sources of pending state.
+        OnboardingDialog()
+
+        if (effectivePending != null) {
             StartTripDialog(
-                pending = pendingOffer,
+                pending = effectivePending,
                 activeAlreadyExists = activeTripState != null,
                 onStart = { trip ->
                     tripsVm.startTrip(trip)
                     onPendingOfferHandled()
+                    localPendingOffer = null
                 },
-                onDismiss = { onPendingOfferHandled() },
+                onDismiss = {
+                    onPendingOfferHandled()
+                    localPendingOffer = null
+                },
             )
         }
     }

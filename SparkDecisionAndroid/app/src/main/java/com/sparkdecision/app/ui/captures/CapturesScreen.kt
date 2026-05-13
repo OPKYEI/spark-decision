@@ -35,6 +35,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -67,10 +69,16 @@ import java.util.Locale
 fun CapturesScreen(
     contentPadding: PaddingValues,
     viewModel: CapturesViewModel = viewModel(),
+    onStartTripFromCapture: (CapturedOffer) -> Unit = {},
 ) {
     val captures by viewModel.captures.collectAsStateWithLifecycle()
     val ctx = LocalContext.current
     val settings by SettingsStore.get(ctx).state.collectAsStateWithLifecycle()
+    var decisionFilter by remember { mutableStateOf(DecisionFilter.All) }
+    var dateFilter by remember { mutableStateOf(DateFilter.All) }
+    val visible = remember(captures, decisionFilter, dateFilter) {
+        applyFilters(captures, decisionFilter, dateFilter)
+    }
 
     LazyColumn(
         modifier = Modifier
@@ -125,12 +133,12 @@ fun CapturesScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Text(
-                        "Recent",
+                        "Recent · ${visible.size}/${captures.size}",
                         style = MaterialTheme.typography.titleMedium,
                         modifier = Modifier.weight(1f),
                     )
                     OutlinedButton(
-                        onClick = { shareCaptures(ctx, captures) },
+                        onClick = { shareCaptures(ctx, visible) },
                         shape = RoundedCornerShape(14.dp),
                     ) { Text("Share") }
                     OutlinedButton(
@@ -139,15 +147,40 @@ fun CapturesScreen(
                     ) { Text("Clear all") }
                 }
             }
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        DecisionFilter.values().forEach { f ->
+                            FilterChip(
+                                selected = decisionFilter == f,
+                                onClick = { decisionFilter = f },
+                                label = { Text(f.label) },
+                                colors = FilterChipDefaults.filterChipColors(),
+                            )
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        DateFilter.values().forEach { d ->
+                            FilterChip(
+                                selected = dateFilter == d,
+                                onClick = { dateFilter = d },
+                                label = { Text(d.label) },
+                                colors = FilterChipDefaults.filterChipColors(),
+                            )
+                        }
+                    }
+                }
+            }
         }
 
         itemsIndexed(
-            captures,
+            visible,
             key = { _, it -> it.id },
         ) { index, offer ->
             CapturedOfferRow(
                 offer = offer,
                 onDelete = { viewModel.delete(offer) },
+                onStartTrip = { onStartTripFromCapture(offer) },
                 index = index,
             )
         }
@@ -161,6 +194,14 @@ fun CapturesScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+        } else if (visible.isEmpty()) {
+            item {
+                Text(
+                    "No captures match the current filters. Tap All on either chip row to reset.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
 
         item { Spacer(Modifier.height(40.dp)) }
@@ -168,7 +209,12 @@ fun CapturesScreen(
 }
 
 @Composable
-private fun CapturedOfferRow(offer: CapturedOffer, onDelete: () -> Unit, index: Int) {
+private fun CapturedOfferRow(
+    offer: CapturedOffer,
+    onDelete: () -> Unit,
+    onStartTrip: () -> Unit,
+    index: Int,
+) {
     val df = remember { SimpleDateFormat("MMM d, h:mm a", Locale.US) }
     val dfFull = remember { SimpleDateFormat("MMM d, h:mm:ss a", Locale.US) }
     val decision = runCatching { Decision.valueOf(offer.decisionRaw) }
@@ -298,10 +344,68 @@ private fun CapturedOfferRow(offer: CapturedOffer, onDelete: () -> Unit, index: 
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    Spacer(Modifier.size(2.dp))
+                    // v3.9: "Start trip from this capture" — safety net for when the user
+                    // forgot to tap the verdict notification. Opens the existing
+                    // StartTripDialog with this capture's offer fields prefilled.
+                    OutlinedButton(
+                        onClick = onStartTrip,
+                        shape = RoundedCornerShape(12.dp),
+                    ) { Text("Start trip from this offer") }
                 }
             }
         }
     }
+}
+
+private enum class DecisionFilter(val label: String, val matches: (Decision) -> Boolean) {
+    All("All", { true }),
+    Accept("ACCEPT", { it == Decision.ACCEPT }),
+    Maybe("MAYBE", { it == Decision.MAYBE }),
+    Reject("REJECT", { it == Decision.REJECT }),
+}
+
+private enum class DateFilter(val label: String) {
+    All("All time"),
+    Today("Today"),
+    Yesterday("Yesterday"),
+    Week("This week"),
+}
+
+/** Apply both filters to the captures list. Returns the subset preserving original order. */
+private fun applyFilters(
+    captures: List<CapturedOffer>,
+    decision: DecisionFilter,
+    date: DateFilter,
+): List<CapturedOffer> {
+    val now = java.util.Calendar.getInstance()
+    return captures.filter { c ->
+        val d = runCatching { Decision.valueOf(c.decisionRaw) }.getOrDefault(Decision.NEEDS_REVIEW)
+        if (!decision.matches(d)) return@filter false
+        when (date) {
+            DateFilter.All -> true
+            DateFilter.Today -> isSameDay(c.capturedAt, now.timeInMillis)
+            DateFilter.Yesterday -> {
+                val yesterday = java.util.Calendar.getInstance().apply { add(java.util.Calendar.DAY_OF_YEAR, -1) }
+                isSameDay(c.capturedAt, yesterday.timeInMillis)
+            }
+            DateFilter.Week -> isSameWeek(c.capturedAt, now.timeInMillis)
+        }
+    }
+}
+
+private fun isSameDay(a: Long, b: Long): Boolean {
+    val ca = java.util.Calendar.getInstance().apply { timeInMillis = a }
+    val cb = java.util.Calendar.getInstance().apply { timeInMillis = b }
+    return ca.get(java.util.Calendar.YEAR) == cb.get(java.util.Calendar.YEAR) &&
+        ca.get(java.util.Calendar.DAY_OF_YEAR) == cb.get(java.util.Calendar.DAY_OF_YEAR)
+}
+
+private fun isSameWeek(a: Long, b: Long): Boolean {
+    val ca = java.util.Calendar.getInstance().apply { timeInMillis = a }
+    val cb = java.util.Calendar.getInstance().apply { timeInMillis = b }
+    return ca.get(java.util.Calendar.YEAR) == cb.get(java.util.Calendar.YEAR) &&
+        ca.get(java.util.Calendar.WEEK_OF_YEAR) == cb.get(java.util.Calendar.WEEK_OF_YEAR)
 }
 
 /**

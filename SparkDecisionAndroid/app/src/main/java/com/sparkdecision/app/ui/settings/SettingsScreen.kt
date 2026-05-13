@@ -215,14 +215,11 @@ fun SettingsScreen(contentPadding: PaddingValues) {
                     label = "Enable auto-capture",
                     on = settings.autoCaptureEnabled,
                 ) { commit { it.copy(autoCaptureEnabled = !it.autoCaptureEnabled) } }
-                ToggleRow(
-                    label = "Vibration cues per verdict",
-                    on = settings.vibrationCues,
-                ) { commit { it.copy(vibrationCues = !it.vibrationCues) } }
-                ToggleRow(
-                    label = "Show \"watching\" status notification",
-                    on = settings.watchingPip,
-                ) { commit { it.copy(watchingPip = !it.watchingPip) } }
+                // v3.9: "Vibration cues" and "watching PIP" toggles removed. The vibration
+                // setting was wired only to the v4.x live-verdict channel (removed in v3.1).
+                // The watching-PIP service is no longer registered. Their underlying
+                // SettingsStore keys remain for backward compatibility but the toggles are
+                // hidden so they don't suggest features that don't exist.
                 OutlinedButton(
                     onClick = {
                         val intent = Intent(AndroidSettings.ACTION_ACCESSIBILITY_SETTINGS).apply {
@@ -235,90 +232,17 @@ fun SettingsScreen(contentPadding: PaddingValues) {
             }
         }
 
-        // Background alerts (notification-listener-driven).
-        Card(
-            shape = RoundedCornerShape(20.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        ) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("Background offer alerts", style = MaterialTheme.typography.titleMedium)
-                Text(
-                    "When Spark is in the background and an offer arrives, this watches " +
-                        "Spark's own \"You have offers to preview\" notification and either " +
-                        "nudges you, or auto-opens Spark so the verdict can show. Requires " +
-                        "Notification access — separate from Accessibility.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                ToggleRow(
-                    label = "Enable background alerts",
-                    on = settings.backgroundAlertsEnabled,
-                ) { commit { it.copy(backgroundAlertsEnabled = !it.backgroundAlertsEnabled) } }
-                if (settings.backgroundAlertsEnabled) {
-                    ToggleRow(
-                        label = "Auto-open Spark when an offer arrives",
-                        on = settings.autoOpenSpark,
-                    ) { commit { it.copy(autoOpenSpark = !it.autoOpenSpark) } }
-                    Text(
-                        if (settings.autoOpenSpark)
-                            "Spark Decision will yank Spark into the foreground when its " +
-                                "offer alert fires — except for a 60-second grace period " +
-                                "right after you intentionally leave Spark."
-                        else
-                            "You'll get a high-priority notification instead. Tap it to " +
-                                "switch to Spark; the verdict appears automatically.",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                OutlinedButton(
-                    onClick = {
-                        val intent = Intent(AndroidSettings.ACTION_NOTIFICATION_LISTENER_SETTINGS).apply {
-                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        }
-                        runCatching { ctx.startActivity(intent) }
-                    },
-                    shape = RoundedCornerShape(14.dp),
-                ) { Text("Open notification access settings") }
-            }
-        }
-
-        // Auto-accept (rides on the same accessibility service).
-        Card(
-            shape = RoundedCornerShape(20.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        ) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("Auto-accept", style = MaterialTheme.typography.titleMedium)
-                Text(
-                    "When an offer scores ACCEPT and only one offer is on screen, Spark " +
-                        "Decision will tap Spark's Accept button for you. Disarms after " +
-                        "one acceptance unless you turn off one-shot mode.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                ToggleRow(
-                    label = "Enable auto-accept",
-                    on = settings.autoAcceptEnabled,
-                ) { commit { it.copy(autoAcceptEnabled = !it.autoAcceptEnabled) } }
-                if (settings.autoAcceptEnabled) {
-                    ToggleRow(
-                        label = "One-shot (auto-disable after one acceptance)",
-                        on = settings.autoAcceptOneShot,
-                    ) { commit { it.copy(autoAcceptOneShot = !it.autoAcceptOneShot) } }
-                }
-                ToggleRow(
-                    label = "Auto-start Trip when I tap Accept in Spark",
-                    on = settings.autoStartTripOnAccept,
-                ) { commit { it.copy(autoStartTripOnAccept = !it.autoStartTripOnAccept) } }
-                Text(
-                    "Auto-accept only fires on single-offer screens. Multi-offer screens " +
-                        "always require your finger.",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
+        // v3.9: "Background offer alerts" and "Auto-accept" cards removed entirely.
+        //  - Background alerts relied on the v4.x NotificationListenerService that the v3.1
+        //    revert un-registered. The accompanying auto-open-Spark behavior was a v4.x
+        //    feature too.
+        //  - Auto-accept was the suspected cause of the Spark-session corruption in v4.9
+        //    (scanned the whole window for "accept" text and clicked it). Council-flagged as
+        //    permanently off-limits.
+        //  - Auto-start Trip on accept can only be done safely via the read-only post-accept
+        //    screen observation (deferred to a future release if Spark UI patterns stabilize).
+        //    The current v3.7+ flow is "tap the verdict notification → Start Trip dialog",
+        //    which is one-tap manual and doesn't risk clicking the wrong thing in Spark.
 
         Card(
             shape = RoundedCornerShape(20.dp),

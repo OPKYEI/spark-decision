@@ -83,6 +83,31 @@ class ActiveTripStore(context: Context) {
         _state.value = current.copy(leftStoreAt = now)
     }
 
+    /**
+     * Adjust a previously-recorded phase timestamp. Used by the "edit time" controls in the
+     * active trip bottom sheet — for when the user forgot to tap "I'm at the store" until 5
+     * minutes after they actually arrived.
+     */
+    fun setArrivedAtStoreAt(epoch: Long) {
+        val current = _state.value ?: return
+        prefs.edit { putLong(KEY_AT_STORE, epoch) }
+        _state.value = current.copy(arrivedAtStoreAt = epoch)
+    }
+
+    fun setLeftStoreAt(epoch: Long) {
+        val current = _state.value ?: return
+        prefs.edit { putLong(KEY_LEFT_STORE, epoch) }
+        _state.value = current.copy(leftStoreAt = epoch)
+    }
+
+    fun setDropOffAt(index: Int, epoch: Long) {
+        val current = _state.value ?: return
+        if (index !in current.dropOffMillis.indices) return
+        val updated = current.dropOffMillis.toMutableList().also { it[index] = epoch }
+        prefs.edit { putString(KEY_DROPOFFS, updated.joinToString(",")) }
+        _state.value = current.copy(dropOffMillis = updated)
+    }
+
     /** Append a drop-off arrival timestamp. Caller is responsible for not exceeding `stops`. */
     fun markDropOff() {
         val current = _state.value ?: return
