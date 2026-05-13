@@ -19,7 +19,16 @@ data class ActiveTrip(
     val decisionScore: Int,
     val startTimestamp: Long,
     val odometerStart: Double?,
-)
+    /** When the user tapped "I'm at the store" in our active-trip banner. */
+    val arrivedAtStoreAt: Long? = null,
+    /** When the user tapped "Left the store". */
+    val leftStoreAt: Long? = null,
+    /** Drop-off arrival times, in order. Length grows as the user taps each drop-off button. */
+    val dropOffMillis: List<Long> = emptyList(),
+) {
+    val nextDropOffIndex: Int get() = dropOffMillis.size
+    val allDropOffsDone: Boolean get() = dropOffMillis.size >= stops
+}
 
 class ActiveTripStore(context: Context) {
 
@@ -41,6 +50,9 @@ class ActiveTripStore(context: Context) {
             putLong(KEY_START_TS, trip.startTimestamp)
             if (trip.odometerStart != null) putFloat(KEY_ODO_START, trip.odometerStart.toFloat())
             else remove(KEY_ODO_START)
+            remove(KEY_AT_STORE)
+            remove(KEY_LEFT_STORE)
+            remove(KEY_DROPOFFS)
         }
         _state.value = trip
     }
@@ -51,6 +63,33 @@ class ActiveTripStore(context: Context) {
         prefs.edit {
             if (value != null) putFloat(KEY_ODO_START, value.toFloat()) else remove(KEY_ODO_START)
         }
+        _state.value = updated
+    }
+
+    /** Record "I'm at the store" with the current epoch. Idempotent — second tap is ignored. */
+    fun markArrivedAtStore() {
+        val current = _state.value ?: return
+        if (current.arrivedAtStoreAt != null) return
+        val now = System.currentTimeMillis()
+        prefs.edit { putLong(KEY_AT_STORE, now) }
+        _state.value = current.copy(arrivedAtStoreAt = now)
+    }
+
+    fun markLeftStore() {
+        val current = _state.value ?: return
+        if (current.leftStoreAt != null) return
+        val now = System.currentTimeMillis()
+        prefs.edit { putLong(KEY_LEFT_STORE, now) }
+        _state.value = current.copy(leftStoreAt = now)
+    }
+
+    /** Append a drop-off arrival timestamp. Caller is responsible for not exceeding `stops`. */
+    fun markDropOff() {
+        val current = _state.value ?: return
+        if (current.allDropOffsDone) return
+        val now = System.currentTimeMillis()
+        val updated = current.copy(dropOffMillis = current.dropOffMillis + now)
+        prefs.edit { putString(KEY_DROPOFFS, updated.dropOffMillis.joinToString(",")) }
         _state.value = updated
     }
 
@@ -71,6 +110,12 @@ class ActiveTripStore(context: Context) {
             startTimestamp = prefs.getLong(KEY_START_TS, System.currentTimeMillis()),
             odometerStart = if (prefs.contains(KEY_ODO_START))
                 prefs.getFloat(KEY_ODO_START, 0f).toDouble() else null,
+            arrivedAtStoreAt = if (prefs.contains(KEY_AT_STORE)) prefs.getLong(KEY_AT_STORE, 0L) else null,
+            leftStoreAt = if (prefs.contains(KEY_LEFT_STORE)) prefs.getLong(KEY_LEFT_STORE, 0L) else null,
+            dropOffMillis = prefs.getString(KEY_DROPOFFS, null)
+                ?.split(',')
+                ?.mapNotNull { it.trim().toLongOrNull() }
+                ?: emptyList(),
         )
     }
 
@@ -84,5 +129,8 @@ class ActiveTripStore(context: Context) {
         private const val KEY_SCORE = "score"
         private const val KEY_START_TS = "start_ts"
         private const val KEY_ODO_START = "odo_start"
+        private const val KEY_AT_STORE = "at_store_ts"
+        private const val KEY_LEFT_STORE = "left_store_ts"
+        private const val KEY_DROPOFFS = "dropoff_ts_csv"
     }
 }

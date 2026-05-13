@@ -9,6 +9,11 @@ object Format {
     fun minutes(x: Int): String = "$x min"
     fun stops(x: Int): String = if (x == 1) "1 stop" else "$x stops"
 
+    private val shortTimeFormat by lazy {
+        java.text.SimpleDateFormat("h:mm a", Locale.US)
+    }
+    fun shortTime(epochMs: Long): String = shortTimeFormat.format(java.util.Date(epochMs))
+
     /** Use these in place of money/rate/etc. when the underlying input is missing. */
     fun moneyOrDash(x: Double, valid: Boolean): String = if (valid) money(x) else "--"
     fun rateOrDash(x: Double, valid: Boolean): String = if (valid) rate(x) else "--"

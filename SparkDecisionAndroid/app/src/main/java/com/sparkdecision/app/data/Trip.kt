@@ -25,6 +25,12 @@ data class Trip(
     val decisionScore: Int,
     val worthIt: Boolean,
     val notes: String,
+
+    /** v3 schema: sub-phase timestamps captured during the trip. Nullable on legacy rows. */
+    val arrivedAtStoreAt: Long? = null,
+    val leftStoreAt: Long? = null,
+    /** Comma-separated epoch millis, one per delivery drop-off, in arrival order. */
+    val dropOffTimestamps: String = "",
 ) {
     val actualMinutes: Int
         get() = ((endTimestamp - startTimestamp) / 60_000L).toInt().coerceAtLeast(0)
@@ -38,4 +44,9 @@ data class Trip(
 
     val payPerActualMile: Double?
         get() = actualMiles?.let { if (it > 0) pay / it else null }
+
+    val dropOffMillis: List<Long>
+        get() = dropOffTimestamps
+            .split(',')
+            .mapNotNull { it.trim().toLongOrNull() }
 }

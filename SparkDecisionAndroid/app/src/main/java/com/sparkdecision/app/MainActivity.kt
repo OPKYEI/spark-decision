@@ -13,11 +13,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
+import com.sparkdecision.app.data.PendingOfferStart
 import com.sparkdecision.app.ui.SparkApp
 
 class MainActivity : ComponentActivity() {
 
     private var sharedImages by mutableStateOf<List<Uri>>(emptyList())
+    private var pendingOffer by mutableStateOf<PendingOfferStart?>(null)
 
     private val requestNotifPermission =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { /* result ignored — auto-capture works either way; the user can re-grant from system settings */ }
@@ -25,11 +27,14 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         sharedImages = extractSharedImages(intent)
+        pendingOffer = intent?.let { PendingOfferStart.fromIntent(it) }
         maybeRequestNotifications()
         setContent {
             SparkApp(
                 sharedImages = sharedImages,
                 onSharedImagesHandled = { sharedImages = emptyList() },
+                pendingOffer = pendingOffer,
+                onPendingOfferHandled = { pendingOffer = null },
             )
         }
     }
@@ -54,6 +59,8 @@ class MainActivity : ComponentActivity() {
         setIntent(intent)
         val incoming = extractSharedImages(intent)
         if (incoming.isNotEmpty()) sharedImages = incoming
+        val offer = PendingOfferStart.fromIntent(intent)
+        if (offer != null) pendingOffer = offer
     }
 
     private fun extractSharedImages(intent: Intent?): List<Uri> {

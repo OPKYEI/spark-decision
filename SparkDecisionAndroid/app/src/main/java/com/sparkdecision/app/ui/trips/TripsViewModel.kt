@@ -88,11 +88,28 @@ class TripsViewModel(app: Application) : AndroidViewModel(app) {
             decisionScore = current.decisionScore,
             worthIt = worthIt,
             notes = notes,
+            arrivedAtStoreAt = current.arrivedAtStoreAt,
+            leftStoreAt = current.leftStoreAt,
+            dropOffTimestamps = current.dropOffMillis.joinToString(","),
         )
         viewModelScope.launch(Dispatchers.IO) {
             dao.insert(trip)
             activeStore.clear()
         }
+    }
+
+    /**
+     * Called from the active-trip banner's End-trip bottom sheet. Saves a full Trip row using
+     * the current settings' gas price, default worthIt=true (user can edit later), and empty
+     * notes. All the sub-phase timestamps come from the ActiveTrip state.
+     */
+    fun endActiveTrip(odometerEnd: Double) {
+        endTrip(
+            odometerEnd = odometerEnd,
+            gasPricePerGallon = settings.current().gasPricePerGallon,
+            worthIt = true,
+            notes = "",
+        )
     }
 
     fun addManualTrip(

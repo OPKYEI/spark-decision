@@ -1,6 +1,7 @@
 package com.sparkdecision.app.ui
 
 import android.net.Uri
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoAwesome
@@ -23,16 +24,20 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.sparkdecision.app.data.ActiveTrip
+import com.sparkdecision.app.data.PendingOfferStart
 import com.sparkdecision.app.ui.batch.BatchScreen
 import com.sparkdecision.app.ui.batch.BatchViewModel
 import com.sparkdecision.app.ui.captures.CapturesScreen
 import com.sparkdecision.app.ui.settings.SettingsScreen
 import com.sparkdecision.app.ui.single.SingleOfferScreen
 import com.sparkdecision.app.ui.theme.SparkDecisionTheme
+import com.sparkdecision.app.ui.trip.ActiveTripBanner
+import com.sparkdecision.app.ui.trip.StartTripDialog
 import com.sparkdecision.app.ui.trips.TripsScreen
 import com.sparkdecision.app.ui.trips.TripsViewModel
 
@@ -46,12 +51,18 @@ private enum class Tab(val label: String, val icon: ImageVector) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SparkApp(sharedImages: List<Uri>, onSharedImagesHandled: () -> Unit) {
+fun SparkApp(
+    sharedImages: List<Uri>,
+    onSharedImagesHandled: () -> Unit,
+    pendingOffer: PendingOfferStart? = null,
+    onPendingOfferHandled: () -> Unit = {},
+) {
     SparkDecisionTheme {
         var tab by rememberSaveable { mutableStateOf(Tab.Single) }
 
         val batchVm: BatchViewModel = viewModel()
         val tripsVm: TripsViewModel = viewModel()
+        val activeTripState by tripsVm.active.collectAsStateWithLifecycle()
 
         // Route incoming share-intent screenshots into the batch importer and switch tabs.
         LaunchedEffect(sharedImages) {
@@ -74,14 +85,24 @@ fun SparkApp(sharedImages: List<Uri>, onSharedImagesHandled: () -> Unit) {
                 )
             },
             bottomBar = {
-                NavigationBar {
-                    Tab.values().forEach { t ->
-                        NavigationBarItem(
-                            selected = tab == t,
-                            onClick = { tab = t },
-                            icon = { Icon(t.icon, contentDescription = null) },
-                            label = { Text(t.label) },
-                        )
+                Column {
+                    // Active trip banner is pinned above the bottom nav whenever a trip is
+                    // active. Hidden otherwise. Tap → bottom sheet with phase-advance buttons.
+                    ActiveTripBanner(
+                        onEnd = { trip, endOdo ->
+                            tripsVm.endActiveTrip(endOdo)
+                            tab = Tab.Trips
+                        },
+                    )
+                    NavigationBar {
+                        Tab.values().forEach { t ->
+                            NavigationBarItem(
+                                selected = tab == t,
+                                onClick = { tab = t },
+                                icon = { Icon(t.icon, contentDescription = null) },
+                                label = { Text(t.label) },
+                            )
+                        }
                     }
                 }
             },
@@ -97,6 +118,20 @@ fun SparkApp(sharedImages: List<Uri>, onSharedImagesHandled: () -> Unit) {
                 Tab.Trips -> TripsScreen(contentPadding = padding, viewModel = tripsVm)
                 Tab.Settings -> SettingsScreen(contentPadding = padding)
             }
+        }
+
+        // Notification-tap → Start Trip dialog. Shown over the current tab so the user keeps
+        // their context. Dismissing or starting both clear the pendingOffer back in MainActivity.
+        if (pendingOffer != null) {
+            StartTripDialog(
+                pending = pendingOffer,
+                activeAlreadyExists = activeTripState != null,
+                onStart = { trip ->
+                    tripsVm.startTrip(trip)
+                    onPendingOfferHandled()
+                },
+                onDismiss = { onPendingOfferHandled() },
+            )
         }
     }
 }

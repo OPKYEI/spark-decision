@@ -10,6 +10,7 @@ import android.graphics.Color
 import androidx.core.app.NotificationCompat
 import com.sparkdecision.app.MainActivity
 import com.sparkdecision.app.R
+import com.sparkdecision.app.data.PendingOfferStart
 import com.sparkdecision.app.domain.Decision
 import com.sparkdecision.app.domain.OfferMetrics
 import com.sparkdecision.app.domain.ScoreResult
@@ -85,9 +86,23 @@ object OfferNotifier {
 
         val tapIntent = Intent(context, MainActivity::class.java).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            PendingOfferStart.writeTo(
+                this,
+                pay = offer.pay ?: 0.0,
+                miles = offer.miles ?: 0.0,
+                minutes = offer.minutes ?: 0,
+                stops = offer.stops ?: 1,
+                orderType = offer.orderType.orEmpty(),
+                decisionScore = score.score,
+                decisionLabel = score.decision.name,
+            )
         }
+        // Use the dedupKey hash as the request code so each distinct offer gets its own
+        // PendingIntent payload (otherwise FLAG_UPDATE_CURRENT just rewrites a single
+        // notification's extras and tapping older still-visible notifications opens the
+        // newest offer's Start Trip dialog instead of the one the user tapped).
         val pi = PendingIntent.getActivity(
-            context, 0, tapIntent,
+            context, dedupKey.hashCode() and 0x7FFFFFFF, tapIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 

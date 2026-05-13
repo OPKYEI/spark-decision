@@ -470,6 +470,20 @@ fun SettingsScreen(contentPadding: PaddingValues) {
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    "Where your data lives",
+                    style = MaterialTheme.typography.titleSmall,
+                )
+                Text(
+                    "Trip log and captures are stored locally on this device. Android's " +
+                        "Auto Backup automatically backs them up to your Google account " +
+                        "periodically — so reinstalling the app on the SAME Google account " +
+                        "restores your data. For cross-device portability, use the Share / " +
+                        "Export CSV buttons on the Captures and Trips tabs.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
     }

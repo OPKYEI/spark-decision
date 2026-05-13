@@ -79,39 +79,8 @@ fun SingleOfferScreen(
     var shopping by remember { mutableStateOf(true) }
     var apartment by remember { mutableStateOf(false) }
 
-    var ocrBusy by remember { mutableStateOf(false) }
-    var ocrError by remember { mutableStateOf<String?>(null) }
-    val coroutineScope = rememberCoroutineScope()
-    val pickImage = rememberLauncherForActivityResult(
-        ActivityResultContracts.GetContent()
-    ) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
-        ocrError = null
-        ocrBusy = true
-        coroutineScope.launch {
-            try {
-                val parsed = OfferOcr.extractFromImage(ctx, uri)
-                val first = parsed.firstOrNull { it.pay != null && it.pay > 0.0 }
-                    ?: parsed.firstOrNull()
-                if (first == null) {
-                    ocrError = "Couldn't find offer text in that screenshot."
-                } else {
-                    first.pay?.let { pay = "%.2f".format(it).trimEnd('0').trimEnd('.') }
-                    first.stops?.let { stops = it.toString() }
-                    first.miles?.let { sparkMiles = "%.1f".format(it) }
-                    first.minutes?.let { sparkMinutes = it.toString() }
-                    first.orderType?.let { type ->
-                        if (type.contains("Shopping", ignoreCase = true)) shopping = true
-                    }
-                    if (first.rawText.contains("Apartment", ignoreCase = true)) apartment = true
-                }
-            } catch (t: Throwable) {
-                ocrError = "OCR failed: ${t.message ?: t::class.java.simpleName}"
-            } finally {
-                ocrBusy = false
-            }
-        }
-    }
+    // v3.7: screenshot import removed. Auto-capture from the live verdict notification
+    // covers the common case; manual entry below covers everything else.
 
     val input = OfferInput(
         pay = pay.toDoubleOrNull() ?: 0.0,
@@ -139,43 +108,11 @@ fun SingleOfferScreen(
     ) {
         Text("Single Offer", style = MaterialTheme.typography.headlineMedium)
         Text(
-            "Type what the Spark offer card shows, or import a screenshot to autofill.",
+            "Type what the Spark offer card shows. Auto-capture from notifications handles " +
+                "most cases — this screen is for manual checks.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-        ) {
-            OutlinedButton(
-                onClick = { pickImage.launch("image/*") },
-                enabled = !ocrBusy,
-                shape = RoundedCornerShape(12.dp),
-                modifier = Modifier.weight(1f),
-            ) {
-                if (ocrBusy) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(18.dp),
-                        strokeWidth = 2.dp,
-                    )
-                    Spacer(Modifier.size(8.dp))
-                    Text("Reading screenshot...")
-                } else {
-                    Icon(Icons.Outlined.Image, null)
-                    Spacer(Modifier.size(8.dp))
-                    Text("Import screenshot")
-                }
-            }
-        }
-        ocrError?.let { err ->
-            Text(
-                err,
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.error,
-            )
-        }
 
         // Decision card up top — it's the answer the user came here for.
         Card(

@@ -16,8 +16,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.size
@@ -165,8 +170,10 @@ fun CapturesScreen(
 @Composable
 private fun CapturedOfferRow(offer: CapturedOffer, onDelete: () -> Unit, index: Int) {
     val df = remember { SimpleDateFormat("MMM d, h:mm a", Locale.US) }
+    val dfFull = remember { SimpleDateFormat("MMM d, h:mm:ss a", Locale.US) }
     val decision = runCatching { Decision.valueOf(offer.decisionRaw) }
         .getOrDefault(Decision.NEEDS_REVIEW)
+    var expanded by remember(offer.id) { mutableStateOf(false) }
 
     val verdictColor = when (decision) {
         Decision.ACCEPT -> Color(0xFF0B6A3A)
@@ -190,6 +197,7 @@ private fun CapturedOfferRow(offer: CapturedOffer, onDelete: () -> Unit, index: 
     Card(
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = cardBg),
+        modifier = Modifier.clickable { expanded = !expanded },
     ) {
         // IntrinsicSize.Min lets the colored stripe match the Column's actual height. Without
         // it the Box had no defined height and collapsed to 0 — that's why the stripe wasn't
@@ -258,6 +266,42 @@ private fun CapturedOfferRow(offer: CapturedOffer, onDelete: () -> Unit, index: 
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+
+                if (expanded) {
+                    Spacer(Modifier.size(4.dp))
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                        MetricLabelValue(
+                            "Cash after gas",
+                            Format.money(offer.cashAfterGas),
+                            Modifier.weight(1f),
+                        )
+                        MetricLabelValue(
+                            "Profit",
+                            Format.money(offer.profitAfterVehicleCost),
+                            Modifier.weight(1f),
+                            valueColor = profitColor,
+                        )
+                    }
+                    Text(
+                        "Captured ${dfFull.format(Date(offer.capturedAt))}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    val rawSnippet = offer.rawText.trim().take(220)
+                    if (rawSnippet.isNotEmpty()) {
+                        Text(
+                            "Raw offer text:",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Text(
+                            rawSnippet,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                }
             }
         }
     }

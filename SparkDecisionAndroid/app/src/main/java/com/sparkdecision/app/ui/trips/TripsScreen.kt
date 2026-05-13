@@ -113,7 +113,8 @@ fun TripsScreen(
                 ) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(
-                            "No active trip. Tap Start Trip on a Single Offer or Batch card to begin logging.",
+                            "No active trip. Tap a verdict notification to start a trip — " +
+                                "or use Add completed trip below to enter one after the fact.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )

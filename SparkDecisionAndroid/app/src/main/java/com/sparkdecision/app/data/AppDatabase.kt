@@ -9,7 +9,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
     entities = [Trip::class, CapturedOffer::class],
-    version = 2,
+    version = 3,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -25,7 +25,7 @@ abstract class AppDatabase : RoomDatabase() {
                 AppDatabase::class.java,
                 "spark_decision.db"
             )
-                .addMigrations(MIGRATION_1_2)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                 .build()
                 .also { INSTANCE = it }
         }
@@ -58,6 +58,20 @@ abstract class AppDatabase : RoomDatabase() {
                     )
                     """.trimIndent()
                 )
+            }
+        }
+
+        /**
+         * V2 → V3 (v3.7): adds per-phase timestamps to trips so we can record arrival at
+         * store, leaving the store, and per-drop-off arrival times. Existing rows get NULL
+         * for the nullable columns and an empty string for the dropOff CSV — safe defaults
+         * that preserve all current data without rewriting any row.
+         */
+        private val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE trips ADD COLUMN arrivedAtStoreAt INTEGER")
+                db.execSQL("ALTER TABLE trips ADD COLUMN leftStoreAt INTEGER")
+                db.execSQL("ALTER TABLE trips ADD COLUMN dropOffTimestamps TEXT NOT NULL DEFAULT ''")
             }
         }
     }

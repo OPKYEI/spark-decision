@@ -92,9 +92,8 @@ fun BatchScreen(
 
     LaunchedEffect(Unit) { viewModel.ensureNonEmpty() }
 
-    val pickImages = rememberLauncherForActivityResult(
-        ActivityResultContracts.GetMultipleContents()
-    ) { uris -> viewModel.importScreenshots(uris) }
+    // v3.7: screenshot import removed. Manual Add offer button on the HeaderActions row
+    // covers the multi-offer manual ranking workflow.
 
     // Compute ranking. Valid offers ranked first by score then $/mile; invalid offers stable
     // order at the bottom. Only valid offers get a real rank number; invalid get rank=0.
@@ -142,9 +141,9 @@ fun BatchScreen(
             Header(view = view, count = entries.size)
             HeaderActions(
                 view = view,
-                ocrBusy = ocrBusy,
+                ocrBusy = false,
                 onAddBlank = viewModel::addBlank,
-                onPickImages = { pickImages.launch("image/*") },
+                onPickImages = {},
                 onSwitchToReview = { viewModel.setView(BatchView.Review) },
                 onSwitchToRanked = { viewModel.setView(BatchView.Ranked) },
                 onClearAll = { viewModel.clearAll(); viewModel.ensureNonEmpty() },
@@ -157,7 +156,7 @@ fun BatchScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 if (entries.isEmpty()) {
-                    item { EmptyHint(onPickImages = { pickImages.launch("image/*") }) }
+                    item { EmptyHint() }
                 } else when (view) {
                     BatchView.Review -> {
                         itemsIndexed(entries, key = { _, e -> e.id }) { i, e ->
@@ -297,17 +296,10 @@ private fun HeaderActions(
         modifier = Modifier.padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
+        // v3.7: screenshot import removed. Auto-capture from the live verdict notification
+        // handles multi-offer screens automatically; this tab is now for manually adding and
+        // ranking offers when needed.
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilledTonalButton(
-                onClick = onPickImages,
-                modifier = Modifier.weight(1.4f).height(48.dp),
-                shape = RoundedCornerShape(14.dp),
-                enabled = !ocrBusy,
-            ) {
-                Icon(Icons.Outlined.Image, null)
-                Spacer(Modifier.size(6.dp))
-                Text("Import screenshots")
-            }
             OutlinedButton(
                 onClick = onAddBlank,
                 modifier = Modifier.weight(1f).height(48.dp),
@@ -315,7 +307,7 @@ private fun HeaderActions(
             ) {
                 Icon(Icons.Outlined.Add, null)
                 Spacer(Modifier.size(6.dp))
-                Text("Add")
+                Text("Add offer")
             }
         }
 
@@ -369,7 +361,7 @@ private fun FilterRow(
 }
 
 @Composable
-private fun EmptyHint(onPickImages: () -> Unit) {
+private fun EmptyHint() {
     Surface(
         shape = RoundedCornerShape(20.dp),
         color = MaterialTheme.colorScheme.surfaceVariant,
@@ -385,18 +377,11 @@ private fun EmptyHint(onPickImages: () -> Unit) {
                 color = MaterialTheme.colorScheme.onSurface,
             )
             Text(
-                "Screenshot your Spark offer screen, share it to Spark Decision, " +
-                    "or tap Import to pick one or many.",
+                "Tap Add offer above to enter an offer manually. Most Spark offers will " +
+                    "show up automatically via the verdict notification — this screen is " +
+                    "for manual comparisons.",
                 style = MaterialTheme.typography.bodyMedium,
             )
-            FilledTonalButton(
-                onClick = onPickImages,
-                shape = RoundedCornerShape(14.dp),
-            ) {
-                Icon(Icons.Outlined.Image, null)
-                Spacer(Modifier.size(6.dp))
-                Text("Import screenshots")
-            }
         }
     }
 }
