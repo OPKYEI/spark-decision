@@ -437,6 +437,41 @@ fun SettingsScreen(contentPadding: PaddingValues) {
                 }
             }
         }
+
+        Card(
+            shape = RoundedCornerShape(20.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        ) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("About", style = MaterialTheme.typography.titleMedium)
+                val pkgInfo = remember(ctx) {
+                    runCatching {
+                        ctx.packageManager.getPackageInfo(ctx.packageName, 0)
+                    }.getOrNull()
+                }
+                val versionName = pkgInfo?.versionName ?: "unknown"
+                val versionCode = pkgInfo?.let {
+                    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P)
+                        it.longVersionCode.toString()
+                    else
+                        @Suppress("DEPRECATION") it.versionCode.toString()
+                } ?: "?"
+                Text(
+                    "Spark Decision",
+                    style = MaterialTheme.typography.bodyLarge,
+                )
+                Text(
+                    "Version $versionName (build $versionCode)",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    "Package: ${ctx.packageName}",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
     }
 
     if (showRestoreDialog) {

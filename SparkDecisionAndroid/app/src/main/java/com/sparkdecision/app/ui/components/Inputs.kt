@@ -100,6 +100,7 @@ fun MetricLabelValue(
     label: String,
     value: String,
     modifier: Modifier = Modifier,
+    valueColor: androidx.compose.ui.graphics.Color? = null,
 ) {
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text(
@@ -110,7 +111,7 @@ fun MetricLabelValue(
         Text(
             value,
             style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onSurface,
+            color = valueColor ?: MaterialTheme.colorScheme.onSurface,
         )
     }
 }

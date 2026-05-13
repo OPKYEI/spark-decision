@@ -4,6 +4,8 @@ import android.content.ComponentName
 import android.content.Intent
 import android.os.Build
 import android.provider.Settings
+import androidx.core.content.FileProvider
+import java.io.File
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -13,9 +15,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.Color
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material3.Card
@@ -62,7 +68,7 @@ fun CapturesScreen(
             .fillMaxSize()
             .padding(contentPadding),
         contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+        verticalArrangement = Arrangement.spacedBy(22.dp),
     ) {
         item { Text("Captures", style = MaterialTheme.typography.headlineMedium) }
 
@@ -151,46 +157,76 @@ private fun CapturedOfferRow(offer: CapturedOffer, onDelete: () -> Unit) {
     val decision = runCatching { Decision.valueOf(offer.decisionRaw) }
         .getOrDefault(Decision.NEEDS_REVIEW)
 
+    val verdictColor = when (decision) {
+        Decision.ACCEPT -> Color(0xFF0B6A3A)
+        Decision.MAYBE -> Color(0xFFB45309)
+        Decision.REJECT -> Color(0xFFB42318)
+        Decision.NEEDS_REVIEW -> Color(0xFF374151)
+    }
+    val profitColor = if (offer.profitAfterVehicleCost >= 0.0) Color(0xFF0B6A3A) else Color(0xFFB42318)
+
     Card(
         shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
     ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    df.format(Date(offer.capturedAt)),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.weight(1f),
-                )
-                DecisionPill(decision)
-                IconButton(onClick = onDelete) {
-                    Icon(Icons.Outlined.DeleteOutline, contentDescription = "Delete")
+        // Verdict-colored left edge + content side-by-side. The 6 dp strip anchors the entire
+        // card to its decision: green for ACCEPT, amber for MAYBE, red for REJECT. Removes
+        // the visual ambiguity where the profit at the bottom of one card sat next to the
+        // verdict pill of the next.
+        Row(modifier = Modifier.fillMaxWidth()) {
+            Box(
+                modifier = Modifier
+                    .width(6.dp)
+                    .background(verdictColor),
+            )
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        df.format(Date(offer.capturedAt)),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f),
+                    )
+                    DecisionPill(decision)
+                    IconButton(onClick = onDelete) {
+                        Icon(Icons.Outlined.DeleteOutline, contentDescription = "Delete")
+                    }
                 }
-            }
-            Text(
-                Format.money(offer.pay),
-                style = MaterialTheme.typography.headlineMedium,
-                fontWeight = FontWeight.Bold,
-            )
-            Text(
-                "${"%.1f".format(offer.sparkMiles)} mi · ${offer.sparkMinutes} min · " +
-                    "${if (offer.stops == 1) "1 stop" else "${offer.stops} stops"}" +
-                    if (offer.orderType.isNotBlank()) " · ${offer.orderType}" else "",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                MetricLabelValue("$ / mile", Format.money(offer.payPerMile), Modifier.weight(1f))
-                MetricLabelValue("$ / hour", Format.rate(offer.payPerHour), Modifier.weight(1f))
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                MetricLabelValue("Cash after gas", Format.money(offer.cashAfterGas), Modifier.weight(1f))
-                MetricLabelValue("Profit after vehicle cost", Format.money(offer.profitAfterVehicleCost), Modifier.weight(1f))
+                Text(
+                    Format.money(offer.pay),
+                    style = MaterialTheme.typography.headlineMedium,
+                    fontWeight = FontWeight.Bold,
+                )
+                Text(
+                    "${"%.1f".format(offer.sparkMiles)} mi · ${offer.sparkMinutes} min · " +
+                        "${if (offer.stops == 1) "1 stop" else "${offer.stops} stops"}" +
+                        if (offer.orderType.isNotBlank()) " · ${offer.orderType}" else "",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    MetricLabelValue("$ / mile", Format.money(offer.payPerMile), Modifier.weight(1f))
+                    MetricLabelValue("$ / hour", Format.rate(offer.payPerHour), Modifier.weight(1f))
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    MetricLabelValue(
+                        "Cash after gas",
+                        Format.money(offer.cashAfterGas),
+                        Modifier.weight(1f),
+                    )
+                    MetricLabelValue(
+                        "Profit after vehicle cost",
+                        Format.money(offer.profitAfterVehicleCost),
+                        Modifier.weight(1f),
+                        valueColor = profitColor,
+                    )
+                }
             }
         }
     }
@@ -207,17 +243,21 @@ private fun openAccessibilitySettings(context: android.content.Context) {
 }
 
 /**
- * Build a tab-separated text bundle of recent captures and open the system share sheet so the
- * user can send it via Phone Link / email / Drive. Preserves the same column shape a person
- * would expect to paste into a spreadsheet — date, decision, pay, miles, minutes, stops, type,
- * $/mi, $/hr, cash after gas, profit. No PII, just trip economics.
+ * Build a CSV file of recent captures and open the system share sheet with the file attached.
+ *
+ * v3.5: switched from Intent.EXTRA_TEXT to a file attachment. The previous text-extra path
+ * worked but the bundle could be silently truncated by some share-sheet receivers (notably
+ * Phone Link's Bluetooth bridge) — the app sent all rows, but only the first ~50 made it
+ * through to the PC clipboard. A file attachment goes through the share sheet untouched and
+ * additionally opens directly in Google Sheets / Excel / any spreadsheet app.
  */
 private fun shareCaptures(context: android.content.Context, captures: List<CapturedOffer>) {
     val df = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US)
+    val capturedAt = df.format(Date())
     val header = listOf(
         "captured_at", "decision", "pay", "miles", "minutes", "stops", "type",
         "pay_per_mile", "pay_per_hour", "cash_after_gas", "profit_after_vehicle_cost",
-    ).joinToString("\t")
+    ).joinToString(",")
 
     val rows = captures.joinToString("\n") { c ->
         listOf(
@@ -227,29 +267,43 @@ private fun shareCaptures(context: android.content.Context, captures: List<Captu
             "%.1f".format(c.sparkMiles),
             c.sparkMinutes.toString(),
             c.stops.toString(),
-            c.orderType.ifBlank { "-" },
+            csvEscape(c.orderType.ifBlank { "-" }),
             "%.2f".format(c.payPerMile),
             "%.2f".format(c.payPerHour),
             "%.2f".format(c.cashAfterGas),
             "%.2f".format(c.profitAfterVehicleCost),
-        ).joinToString("\t")
+        ).joinToString(",")
     }
 
-    val capturedAt = df.format(Date())
-    val body = buildString {
-        appendLine("Spark Decision — captured offers")
-        appendLine("Exported: $capturedAt")
-        appendLine("Device: ${Build.MANUFACTURER} ${Build.MODEL} (Android ${Build.VERSION.RELEASE})")
-        appendLine("Rows: ${captures.size}")
-        appendLine()
-        appendLine(header)
-        if (rows.isNotEmpty()) appendLine(rows)
+    val csv = buildString {
+        append("# Spark Decision — captured offers\n")
+        append("# Exported: ").append(capturedAt).append('\n')
+        append("# Device: ").append(Build.MANUFACTURER).append(' ').append(Build.MODEL)
+            .append(" (Android ").append(Build.VERSION.RELEASE).append(")\n")
+        append("# Rows: ").append(captures.size).append('\n')
+        append(header).append('\n')
+        if (rows.isNotEmpty()) append(rows).append('\n')
     }
+
+    // Write to the app's cache exports/ directory — declared in res/xml/file_paths.xml and
+    // exposed via the FileProvider in AndroidManifest.xml. Filename includes a timestamp so
+    // multiple exports don't clobber each other.
+    val exportsDir = File(context.cacheDir, "exports").apply { mkdirs() }
+    val filenameTs = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
+    val file = File(exportsDir, "spark-captures-$filenameTs.csv")
+    file.writeText(csv)
+
+    val uri = FileProvider.getUriForFile(
+        context,
+        "${context.packageName}.fileprovider",
+        file,
+    )
 
     val intent = Intent(Intent.ACTION_SEND).apply {
-        type = "text/plain"
+        type = "text/csv"
+        putExtra(Intent.EXTRA_STREAM, uri)
         putExtra(Intent.EXTRA_SUBJECT, "Spark Decision captures $capturedAt")
-        putExtra(Intent.EXTRA_TEXT, body)
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     }
     val chooser = Intent.createChooser(intent, "Share captures").apply {
@@ -257,4 +311,9 @@ private fun shareCaptures(context: android.content.Context, captures: List<Captu
     }
     runCatching { context.startActivity(chooser) }
 }
+
+private fun csvEscape(s: String): String =
+    if (s.contains(',') || s.contains('"') || s.contains('\n')) {
+        "\"" + s.replace("\"", "\"\"") + "\""
+    } else s
 

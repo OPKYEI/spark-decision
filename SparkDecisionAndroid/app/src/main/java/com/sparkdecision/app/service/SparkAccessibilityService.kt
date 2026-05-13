@@ -95,6 +95,15 @@ class SparkAccessibilityService : AccessibilityService() {
         val minutes = offer.minutes ?: return
         val stops = offer.stops ?: 1
 
+        // v3.5 sanity check: minutes < 5 on a multi-mile route means the parser caught a
+        // stray "1 min" / "3 min" text from somewhere on the offer card (an "expires in 1
+        // min" countdown badge, "1 min walk to pickup" hint, etc.) rather than the actual
+        // route time. Drop the parse — the values would produce nonsense like $695/hr.
+        if (minutes < 5 && miles >= 2.0) {
+            Log.d(TAG, "skip suspicious parse: minutes=$minutes too low for miles=$miles")
+            return
+        }
+
         val key = dedupKey(pay, miles, stops, offer.orderType)
         val now = SystemClock.elapsedRealtime()
         synchronized(recentDedup) {
@@ -172,8 +181,22 @@ class SparkAccessibilityService : AccessibilityService() {
     private fun dedupKey(pay: Double, miles: Double, stops: Int, orderType: String?): String {
         val payCents = (pay * 100).roundToInt()
         val milesWhole = miles.roundToInt()
-        val type = (orderType ?: "").trim().lowercase().ifBlank { "delivery" }
+        // v3.5: collapse Spark's shopping variants to a single bucket. The same physical
+        // offer card sometimes reads "Shopping" and sometimes "Express Shopping" across
+        // re-renders (depends on which text node the parser settles on first). Including
+        // those verbatim in the dedup key made one offer produce two notifications.
+        val type = normalizeOrderType(orderType)
         return "$payCents|$milesWhole|$stops|$type"
+    }
+
+    private fun normalizeOrderType(orderType: String?): String {
+        val t = (orderType ?: "").trim().lowercase()
+        return when {
+            t.contains("shopping") || t == "express" -> "shopping"
+            t.contains("curbside") -> "curbside"
+            t.isBlank() || t == "delivery" -> "delivery"
+            else -> t
+        }
     }
 
     override fun onInterrupt() {}
