@@ -69,10 +69,15 @@ fun SingleOfferScreen(
     val rawCalibration by CalibrationStore.state.collectAsStateWithLifecycle()
     val calibration = if (settings.useLearnedCalibration) rawCalibration else Calibration.NONE
 
-    var pay by remember { mutableStateOf("17") }
-    var stops by remember { mutableStateOf("2") }
-    var sparkMiles by remember { mutableStateOf("5.6") }
-    var sparkMinutes by remember { mutableStateOf("16") }
+    // v3.8: defaults emptied. Earlier defaults of $17 / 5.6mi / 16min / 2 stops produced a
+    // visible verdict on first render that the user could mistake for a real offer — and
+    // worse, the Start Trip button was enabled and would commit those bogus numbers to the
+    // trip log. Empty values + the existing validity gate keep Start disabled until the user
+    // actually fills the fields in.
+    var pay by remember { mutableStateOf("") }
+    var stops by remember { mutableStateOf("") }
+    var sparkMiles by remember { mutableStateOf("") }
+    var sparkMinutes by remember { mutableStateOf("") }
     var extraMinutes by remember(settings) { mutableStateOf(settings.defaultExtraShoppingMinutes.toString()) }
 
     var roundTrip by remember(settings) { mutableStateOf(settings.defaultRoundTrip) }

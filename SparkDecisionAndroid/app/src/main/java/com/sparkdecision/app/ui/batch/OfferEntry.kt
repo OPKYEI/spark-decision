@@ -8,11 +8,14 @@ import com.sparkdecision.app.domain.OfferInput
  */
 data class OfferEntry(
     val id: Long,
+    // v3.8: all numeric fields default to empty so the user is never ranking against bogus
+    // placeholder data they forgot to overwrite. Validity gates downstream will mark blank
+    // entries as NEEDS_REVIEW until filled in.
     val pay: String = "",
-    val stops: String = "1",
+    val stops: String = "",
     val sparkMiles: String = "",
     val sparkMinutes: String = "",
-    val extraMinutes: String = "0",
+    val extraMinutes: String = "",
     val orderType: String = "",
     val shopping: Boolean = false,
     val apartment: Boolean = false,

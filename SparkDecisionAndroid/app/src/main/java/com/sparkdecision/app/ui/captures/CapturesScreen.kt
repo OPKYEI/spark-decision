@@ -284,26 +284,58 @@ private fun CapturedOfferRow(offer: CapturedOffer, onDelete: () -> Unit, index: 
                         )
                     }
                     Text(
+                        "Why this verdict",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        reasonFor(offer, decision),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
                         "Captured ${dfFull.format(Date(offer.capturedAt))}",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    val rawSnippet = offer.rawText.trim().take(220)
-                    if (rawSnippet.isNotEmpty()) {
-                        Text(
-                            "Raw offer text:",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Text(
-                            rawSnippet,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                    }
                 }
             }
         }
+    }
+}
+
+/**
+ * One-paragraph explanation of why this capture got its verdict. Reconstructs the reasoning
+ * directly from the captured numbers (ppm, pph, profit, pay) without needing to re-score the
+ * offer — keeps this in sync with the v3.2 thresholds in Scoring.kt's reasonForBatch.
+ */
+private fun reasonFor(offer: CapturedOffer, decision: Decision): String {
+    val ppm = offer.payPerMile
+    val pph = offer.payPerHour
+    val profit = offer.profitAfterVehicleCost
+    val pay = offer.pay
+    return when (decision) {
+        Decision.ACCEPT -> when {
+            ppm >= 1.75 && pph >= 30 -> "Strong offer: high \$/mile and good hourly rate."
+            ppm >= 1.25 -> "Solid \$/mile (\$${"%.2f".format(ppm)}/mi) with healthy profit after vehicle cost."
+            else -> "Good balance of \$/mile, hourly rate, and profit (${Format.money(profit)})."
+        }
+        Decision.MAYBE -> when {
+            pph >= 22 && ppm < 1.0 -> "Good hourly rate (\$${"%.0f".format(pph)}/hr) but lower \$/mile (\$${"%.2f".format(ppm)})."
+            profit < 3 -> "Hourly is okay but profit after vehicle cost is thin (${Format.money(profit)})."
+            else -> "Borderline — only take if pickup is quick."
+        }
+        Decision.REJECT -> when {
+            pay >= 20 && ppm < 1.0 && offer.sparkMiles >= 15 ->
+                "High pay (${Format.money(pay)}), but poor \$/mile after the return trip."
+            offer.sparkMiles * 2 >= 20 && profit < 3 ->
+                "Long route (${"%.1f".format(offer.sparkMiles * 2)} mi round-trip) with low vehicle-adjusted profit."
+            ppm < 0.75 -> "Below \$0.75 per real mile (\$${"%.2f".format(ppm)}/mi) — vehicle cost eats the pay."
+            profit < 0 -> "Loses money after vehicle cost (${Format.money(profit)})."
+            pph < 18 -> "Hourly rate too low (\$${"%.0f".format(pph)}/hr)."
+            else -> "Weak across pay, miles, and time."
+        }
+        Decision.NEEDS_REVIEW -> "Some fields couldn't be parsed reliably — re-check the offer card."
     }
 }
 
