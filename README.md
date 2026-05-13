@@ -4,16 +4,17 @@ An Android helper app for Walmart Spark Drivers. Reads each offer card as it app
 
 ## Recommended build
 
-**v3.4 (`android-v3.4-spark-package-gate`) is the current stable, recommended build.**
-- One notification per real offer (dedup TTL refreshes on every sighting, so an offer card visible for minutes only fires once).
-- Hard Spark-package gate: parser only runs when Spark/Walmart is the active window — no more phantom captures of unrelated apps' UI text.
-- Recalibrated $/mile thresholds aligned with one-way community benchmarks (catches good offers v3.0 was rejecting).
-- 60-second auto-dismiss so you never act on a stale verdict.
+**v3.6 (`android-v3.6-compact-cards`) is the current stable, recommended build — *crème de la crème*.**
+- Compact two-line capture cards with verdict-colored left stripe + alternating-tone backgrounds for at-a-glance scannability.
+- Colored profit (green / red) so winner-vs-loser reads instantly.
+- CSV file share via FileProvider (no more Phone Link truncation).
+- About card in Settings showing the installed version.
+- All v3.4 reliability gains: hard Spark-package gate, dedup TTL refresh, recalibrated thresholds.
 - Read-only: parses Spark's offer screen and posts a notification. Does not auto-accept, does not inject clicks into Spark, does not observe Spark's notifications.
 
-Latest APK: <https://github.com/OPKYEI/spark-decision/releases/tag/android-v3.4-spark-package-gate>
+Latest APK: <https://github.com/OPKYEI/spark-decision/releases/tag/android-v3.6-compact-cards>
 
-## What's also in v3.4
+## What's also in v3.6
 
 - Single-offer manual calculator with **screenshot import** (OCRs a Spark offer screenshot and pre-fills the form).
 - Batch ranking screen for comparing multiple offers.
@@ -26,7 +27,9 @@ Latest APK: <https://github.com/OPKYEI/spark-decision/releases/tag/android-v3.4-
 
 | Tag | Status | Notes |
 |---|---|---|
-| `android-v3.4-spark-package-gate` | **Stable, recommended** | Hard Spark-only parsing gate + parser hardening. Field-confirmed stable on real shifts. |
+| `android-v3.6-compact-cards` | **Stable, recommended (crème de la crème)** | Compact two-line capture cards + alternating tones + visible verdict stripe + About card. Field-confirmed May 13. Fall back to this when anything new breaks. |
+| `android-v3.5-capture-clarity` | Stable predecessor | First version of card-clarity pass — verdict stripe wasn't visible (fixed in 3.6). CSV file share, orderType normalization, minutes sanity check. |
+| `android-v3.4-spark-package-gate` | Stable predecessor | Hard Spark-only parsing gate + parser hardening. |
 | `android-v3.3-dedup-ttl-refresh` | Stable predecessor | TTL refresh-on-sighting fix + Captures Share button. |
 | `android-v3.2-math-recalibration` | Stable predecessor | $/mile thresholds and stops/long-trip penalties recalibrated; dead `heavy`/`badWeather` inputs dropped. |
 | `android-v3.1-dedup-fix` | Stable predecessor | First build that delivered one notification per offer reliably. |
