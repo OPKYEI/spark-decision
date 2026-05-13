@@ -4,17 +4,21 @@ An Android helper app for Walmart Spark Drivers. Reads each offer card as it app
 
 ## Recommended build
 
-**v3.6 (`android-v3.6-compact-cards`) is the current stable, recommended build — *crème de la crème*.**
-- Compact two-line capture cards with verdict-colored left stripe + alternating-tone backgrounds for at-a-glance scannability.
-- Colored profit (green / red) so winner-vs-loser reads instantly.
-- CSV file share via FileProvider (no more Phone Link truncation).
-- About card in Settings showing the installed version.
-- All v3.4 reliability gains: hard Spark-package gate, dedup TTL refresh, recalibrated thresholds.
-- Read-only: parses Spark's offer screen and posts a notification. Does not auto-accept, does not inject clicks into Spark, does not observe Spark's notifications.
+**v3.9 (`android-v3.9-quality-of-life`) is the current stable, recommended build — *crème de la crème*.**
 
-Latest APK: <https://github.com/OPKYEI/spark-decision/releases/tag/android-v3.6-compact-cards>
+Everything in v3.6 plus:
+- Trip flow: notification tap → Start Trip dialog → persistent banner with sub-phase buttons (At store / Left store / Drop-offs / End trip).
+- Daily/weekly/monthly budget dashboard on the Trips tab.
+- Tap-to-expand capture cards showing the verdict reasoning.
+- Captures filter chips (decision + date) and a CSV file share that includes only the filtered subset.
+- Permissions watchdog banner that warns when accessibility/notifications are off.
+- First-launch onboarding dialog.
+- Active-trip phase-time editing (tap any phase row to adjust the timestamp).
+- Sharable text summary of the current period's earnings.
 
-## What's also in v3.6
+Latest APK: <https://github.com/OPKYEI/spark-decision/releases/tag/android-v3.9-quality-of-life>
+
+## What's also in v3.9
 
 - Single-offer manual calculator with **screenshot import** (OCRs a Spark offer screenshot and pre-fills the form).
 - Batch ranking screen for comparing multiple offers.
@@ -27,7 +31,10 @@ Latest APK: <https://github.com/OPKYEI/spark-decision/releases/tag/android-v3.6-
 
 | Tag | Status | Notes |
 |---|---|---|
-| `android-v3.6-compact-cards` | **Stable, recommended (crème de la crème)** | Compact two-line capture cards + alternating tones + visible verdict stripe + About card. Field-confirmed May 13. Fall back to this when anything new breaks. |
+| `android-v3.9-quality-of-life` | **Stable, recommended (crème de la crème)** | Trip flow + dashboard + tap-to-expand + filters + permissions watchdog + onboarding + phase-time editing + share summary. Field-confirmed May 13. Fall back to this when anything new breaks. |
+| `android-v3.8-capture-reason` | Stable predecessor | Empty defaults on Single/Batch + reason text on expanded captures. |
+| `android-v3.7-trip-flow` | Stable predecessor | First version of trip flow with notification-tap → Start Trip dialog + persistent banner + sub-phase buttons. |
+| `android-v3.6-compact-cards` | Stable predecessor | Compact two-line capture cards + alternating tones + visible verdict stripe + About card. |
 | `android-v3.5-capture-clarity` | Stable predecessor | First version of card-clarity pass — verdict stripe wasn't visible (fixed in 3.6). CSV file share, orderType normalization, minutes sanity check. |
 | `android-v3.4-spark-package-gate` | Stable predecessor | Hard Spark-only parsing gate + parser hardening. |
 | `android-v3.3-dedup-ttl-refresh` | Stable predecessor | TTL refresh-on-sighting fix + Captures Share button. |
