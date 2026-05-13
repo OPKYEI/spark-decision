@@ -34,4 +34,36 @@ interface CapturedOfferDao {
         stops: Int,
         sinceMs: Long,
     ): CapturedOffer?
+
+    /**
+     * v3.10 auto-accept-detection: mark the most-recent NOT-already-accepted capture as
+     * accepted. Used by [SparkAccessibilityService] when Spark's post-accept screen appears,
+     * and by the StartTripDialog confirm path. Returns the number of rows updated.
+     *
+     * Scoped to recent captures so a stray "Start trip" text in some unrelated Spark screen
+     * an hour later can't flip an old row.
+     */
+    @Query(
+        "UPDATE captured_offers SET accepted = 1 " +
+            "WHERE id = (SELECT id FROM captured_offers WHERE accepted = 0 AND capturedAt > :sinceMs ORDER BY capturedAt DESC LIMIT 1)",
+    )
+    suspend fun markLatestAccepted(sinceMs: Long): Int
+
+    /** Mark a specific capture row as accepted by id — used by the StartTripDialog path. */
+    @Query("UPDATE captured_offers SET accepted = 1 WHERE id = :id")
+    suspend fun markAcceptedById(id: Long): Int
+
+    /** Find the most-recent unaccepted capture matching the offer the user is starting a trip for. */
+    @Query(
+        "SELECT * FROM captured_offers WHERE accepted = 0 AND pay = :pay AND sparkMiles = :miles " +
+            "AND sparkMinutes = :minutes AND stops = :stops AND capturedAt > :sinceMs " +
+            "ORDER BY capturedAt DESC LIMIT 1",
+    )
+    suspend fun findRecentUnacceptedMatching(
+        pay: Double,
+        miles: Double,
+        minutes: Int,
+        stops: Int,
+        sinceMs: Long,
+    ): CapturedOffer?
 }

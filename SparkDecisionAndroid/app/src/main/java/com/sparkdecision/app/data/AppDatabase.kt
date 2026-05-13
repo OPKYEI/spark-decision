@@ -9,7 +9,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
     entities = [Trip::class, CapturedOffer::class],
-    version = 3,
+    version = 4,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -25,7 +25,7 @@ abstract class AppDatabase : RoomDatabase() {
                 AppDatabase::class.java,
                 "spark_decision.db"
             )
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                 .build()
                 .also { INSTANCE = it }
         }
@@ -72,6 +72,19 @@ abstract class AppDatabase : RoomDatabase() {
                 db.execSQL("ALTER TABLE trips ADD COLUMN arrivedAtStoreAt INTEGER")
                 db.execSQL("ALTER TABLE trips ADD COLUMN leftStoreAt INTEGER")
                 db.execSQL("ALTER TABLE trips ADD COLUMN dropOffTimestamps TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
+        /**
+         * V3 → V4 (v3.10): adds the accepted flag to captured_offers. Lets us distinguish
+         * offers the user actually took from the broader set of every offer the verdict
+         * notification fired for. Set asynchronously by the post-accept-screen detector in
+         * the accessibility service or by the StartTripDialog confirm path. Default 0 (false)
+         * for legacy rows.
+         */
+        private val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE captured_offers ADD COLUMN accepted INTEGER NOT NULL DEFAULT 0")
             }
         }
     }

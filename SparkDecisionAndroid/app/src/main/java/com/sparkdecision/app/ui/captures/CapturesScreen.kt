@@ -268,6 +268,24 @@ private fun CapturedOfferRow(
                 // LINE 1: verdict pill · pay · profit · date · delete
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     DecisionPill(decision)
+                    if (offer.accepted) {
+                        Spacer(Modifier.width(6.dp))
+                        // v3.10: small green "ACCEPTED" badge appearing only on rows the
+                        // service flagged via post-accept-screen detection (or that the user
+                        // confirmed via the Start Trip dialog).
+                        androidx.compose.material3.Surface(
+                            color = Color(0xFF1FAA59),
+                            shape = RoundedCornerShape(8.dp),
+                        ) {
+                            Text(
+                                "ACCEPTED",
+                                color = Color.White,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                            )
+                        }
+                    }
                     Spacer(Modifier.width(10.dp))
                     Text(
                         Format.money(offer.pay),
@@ -358,11 +376,12 @@ private fun CapturedOfferRow(
     }
 }
 
-private enum class DecisionFilter(val label: String, val matches: (Decision) -> Boolean) {
-    All("All", { true }),
-    Accept("ACCEPT", { it == Decision.ACCEPT }),
-    Maybe("MAYBE", { it == Decision.MAYBE }),
-    Reject("REJECT", { it == Decision.REJECT }),
+private enum class DecisionFilter(val label: String) {
+    All("All"),
+    Accept("ACCEPT"),
+    Maybe("MAYBE"),
+    Reject("REJECT"),
+    Accepted("Accepted"),  // v3.10 — offers you actually took, not just got a verdict for
 }
 
 private enum class DateFilter(val label: String) {
@@ -381,7 +400,14 @@ private fun applyFilters(
     val now = java.util.Calendar.getInstance()
     return captures.filter { c ->
         val d = runCatching { Decision.valueOf(c.decisionRaw) }.getOrDefault(Decision.NEEDS_REVIEW)
-        if (!decision.matches(d)) return@filter false
+        val passesDecision = when (decision) {
+            DecisionFilter.All -> true
+            DecisionFilter.Accept -> d == Decision.ACCEPT
+            DecisionFilter.Maybe -> d == Decision.MAYBE
+            DecisionFilter.Reject -> d == Decision.REJECT
+            DecisionFilter.Accepted -> c.accepted
+        }
+        if (!passesDecision) return@filter false
         when (date) {
             DateFilter.All -> true
             DateFilter.Today -> isSameDay(c.capturedAt, now.timeInMillis)

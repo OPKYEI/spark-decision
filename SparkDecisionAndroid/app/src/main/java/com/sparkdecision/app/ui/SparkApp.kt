@@ -155,7 +155,10 @@ fun SparkApp(
                 pending = effectivePending,
                 activeAlreadyExists = activeTripState != null,
                 onStart = { trip ->
-                    tripsVm.startTrip(trip)
+                    // Dialog path = user is committing to a Spark offer. Flag the matching
+                    // capture as accepted so the Captures tab can distinguish "offers I took"
+                    // from "offers I just saw."
+                    tripsVm.startTripAndMarkAccepted(trip)
                     onPendingOfferHandled()
                     localPendingOffer = null
                 },

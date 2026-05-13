@@ -58,6 +58,28 @@ class TripsViewModel(app: Application) : AndroidViewModel(app) {
         activeStore.start(trip)
     }
 
+    /**
+     * v3.10: start an active trip AND flag the matching CapturedOffer as accepted. Used by
+     * the notification-tap and capture-prefill StartTripDialog paths — those came from a real
+     * Spark offer the user is now committing to. Not used by Single/Batch's Start Trip
+     * button since those flows might be hypothetical price-checks, not actual accepts.
+     */
+    fun startTripAndMarkAccepted(trip: ActiveTrip) {
+        activeStore.start(trip)
+        viewModelScope.launch(Dispatchers.IO) {
+            val capturesDao = AppDatabase.get(getApplication()).capturedOfferDao()
+            val sinceMs = System.currentTimeMillis() - 5L * 60_000L
+            val match = capturesDao.findRecentUnacceptedMatching(
+                pay = trip.pay,
+                miles = trip.shownMiles,
+                minutes = trip.shownMinutes,
+                stops = trip.stops,
+                sinceMs = sinceMs,
+            )
+            match?.let { capturesDao.markAcceptedById(it.id) }
+        }
+    }
+
     fun setOdometerStart(value: Double?) {
         activeStore.setOdometerStart(value)
     }

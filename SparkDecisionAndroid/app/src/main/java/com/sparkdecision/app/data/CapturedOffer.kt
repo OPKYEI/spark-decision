@@ -27,4 +27,11 @@ data class CapturedOffer(
     val payPerHour: Double,
     val cashAfterGas: Double,
     val profitAfterVehicleCost: Double,
+    /**
+     * v3.10: true once the user actually tapped Accept in Spark for this offer. Set by either:
+     *   (a) SparkAccessibilityService detecting Spark's post-accept screen transition, or
+     *   (b) the user starting a trip via the verdict-notification → StartTripDialog flow.
+     * Always false on insert; flipped to true asynchronously when an accept signal arrives.
+     */
+    val accepted: Boolean = false,
 )
