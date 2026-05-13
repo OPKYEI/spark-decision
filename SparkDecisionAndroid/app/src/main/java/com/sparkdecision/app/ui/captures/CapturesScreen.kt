@@ -18,8 +18,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.Color
 import androidx.compose.material.icons.Icons
@@ -132,8 +136,15 @@ fun CapturesScreen(
             }
         }
 
-        items(captures, key = { it.id }) { offer ->
-            CapturedOfferRow(offer = offer, onDelete = { viewModel.delete(offer) })
+        itemsIndexed(
+            captures,
+            key = { _, it -> it.id },
+        ) { index, offer ->
+            CapturedOfferRow(
+                offer = offer,
+                onDelete = { viewModel.delete(offer) },
+                index = index,
+            )
         }
 
         if (captures.isEmpty()) {
@@ -152,8 +163,8 @@ fun CapturesScreen(
 }
 
 @Composable
-private fun CapturedOfferRow(offer: CapturedOffer, onDelete: () -> Unit) {
-    val df = remember { SimpleDateFormat("MMM d, h:mm:ss a", Locale.US) }
+private fun CapturedOfferRow(offer: CapturedOffer, onDelete: () -> Unit, index: Int) {
+    val df = remember { SimpleDateFormat("MMM d, h:mm a", Locale.US) }
     val decision = runCatching { Decision.valueOf(offer.decisionRaw) }
         .getOrDefault(Decision.NEEDS_REVIEW)
 
@@ -163,70 +174,90 @@ private fun CapturedOfferRow(offer: CapturedOffer, onDelete: () -> Unit) {
         Decision.REJECT -> Color(0xFFB42318)
         Decision.NEEDS_REVIEW -> Color(0xFF374151)
     }
-    val profitColor = if (offer.profitAfterVehicleCost >= 0.0) Color(0xFF0B6A3A) else Color(0xFFB42318)
+    val profitPositive = offer.profitAfterVehicleCost >= 0.0
+    val profitColor = if (profitPositive) Color(0xFF1FAA59) else Color(0xFFE5484D)
+
+    // Alternating tone — every other card uses the slightly lighter container shade. The two
+    // surfaces are both M3 theme tokens, so they look intentional in dark mode and adapt if
+    // the user ever switches to light. surfaceContainer = darker base; surfaceContainerHighest
+    // = noticeably lifted; the contrast is enough to separate rows at a glance without
+    // fighting the verdict stripe colors.
+    val cardBg = if (index % 2 == 0)
+        MaterialTheme.colorScheme.surfaceContainer
+    else
+        MaterialTheme.colorScheme.surfaceContainerHighest
 
     Card(
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = cardBg),
     ) {
-        // Verdict-colored left edge + content side-by-side. The 6 dp strip anchors the entire
-        // card to its decision: green for ACCEPT, amber for MAYBE, red for REJECT. Removes
-        // the visual ambiguity where the profit at the bottom of one card sat next to the
-        // verdict pill of the next.
-        Row(modifier = Modifier.fillMaxWidth()) {
+        // IntrinsicSize.Min lets the colored stripe match the Column's actual height. Without
+        // it the Box had no defined height and collapsed to 0 — that's why the stripe wasn't
+        // showing in v3.5.
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(IntrinsicSize.Min),
+        ) {
             Box(
                 modifier = Modifier
                     .width(6.dp)
+                    .fillMaxHeight()
                     .background(verdictColor),
             )
             Column(
                 modifier = Modifier
                     .weight(1f)
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
+                // LINE 1: verdict pill · pay · profit · date · delete
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    DecisionPill(decision)
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        Format.money(offer.pay),
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        (if (profitPositive) "+" else "") + Format.money(offer.profitAfterVehicleCost),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = profitColor,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Spacer(Modifier.weight(1f))
                     Text(
                         df.format(Date(offer.capturedAt)),
-                        style = MaterialTheme.typography.labelLarge,
+                        style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.weight(1f),
                     )
-                    DecisionPill(decision)
-                    IconButton(onClick = onDelete) {
-                        Icon(Icons.Outlined.DeleteOutline, contentDescription = "Delete")
+                    IconButton(
+                        onClick = onDelete,
+                        modifier = Modifier.size(28.dp),
+                    ) {
+                        Icon(
+                            Icons.Outlined.DeleteOutline,
+                            contentDescription = "Delete",
+                            modifier = Modifier.size(18.dp),
+                        )
                     }
                 }
-                Text(
-                    Format.money(offer.pay),
-                    style = MaterialTheme.typography.headlineMedium,
-                    fontWeight = FontWeight.Bold,
+                // LINE 2: route + metrics, all in one compact muted line
+                val routeBits = listOfNotNull(
+                    "${"%.1f".format(offer.sparkMiles)} mi",
+                    "${offer.sparkMinutes} min",
+                    if (offer.stops == 1) "1 stop" else "${offer.stops} stops",
+                    offer.orderType.takeIf { it.isNotBlank() },
+                    "${Format.money(offer.payPerMile)}/mi",
+                    "${Format.rate(offer.payPerHour)}",
                 )
                 Text(
-                    "${"%.1f".format(offer.sparkMiles)} mi · ${offer.sparkMinutes} min · " +
-                        "${if (offer.stops == 1) "1 stop" else "${offer.stops} stops"}" +
-                        if (offer.orderType.isNotBlank()) " · ${offer.orderType}" else "",
-                    style = MaterialTheme.typography.bodyMedium,
+                    routeBits.joinToString(" · "),
+                    style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    MetricLabelValue("$ / mile", Format.money(offer.payPerMile), Modifier.weight(1f))
-                    MetricLabelValue("$ / hour", Format.rate(offer.payPerHour), Modifier.weight(1f))
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    MetricLabelValue(
-                        "Cash after gas",
-                        Format.money(offer.cashAfterGas),
-                        Modifier.weight(1f),
-                    )
-                    MetricLabelValue(
-                        "Profit after vehicle cost",
-                        Format.money(offer.profitAfterVehicleCost),
-                        Modifier.weight(1f),
-                        valueColor = profitColor,
-                    )
-                }
             }
         }
     }
