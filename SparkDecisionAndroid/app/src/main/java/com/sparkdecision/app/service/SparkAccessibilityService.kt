@@ -70,67 +70,26 @@ class SparkAccessibilityService : AccessibilityService() {
         scope.launch {
             try {
                 val offers = OfferAccessibilityParser.parse(root)
+                if (offers.isEmpty()) return@launch
+                lastParseAt = SystemClock.elapsedRealtime()
+
                 val ctx = applicationContext
+                val store = SettingsStore.get(ctx)
+                if (!store.current().autoCaptureEnabled) return@launch
+
                 val dao = AppDatabase.get(ctx).capturedOfferDao()
-
-                if (offers.isNotEmpty()) {
-                    lastParseAt = SystemClock.elapsedRealtime()
-
-                    val store = SettingsStore.get(ctx)
-                    if (!store.current().autoCaptureEnabled) return@launch
-
-                    offers.forEach { offer -> handleOffer(offer, store, dao) }
-                } else if (looksLikePostAcceptScreen(root)) {
-                    // No Accept button visible but Spark's post-accept text signals are
-                    // present — user accepted in Spark within the last few minutes. Mark the
-                    // most-recent unaccepted capture so the Captures tab can distinguish
-                    // "offers you took" from "offers you saw."
-                    val cutoff = System.currentTimeMillis() - ACCEPT_DETECT_LOOKBACK_MS
-                    val updated = dao.markLatestAccepted(cutoff)
-                    if (updated > 0) {
-                        Log.d(TAG, "auto-flagged latest capture as accepted (post-accept screen)")
-                    }
-                }
+                offers.forEach { offer -> handleOffer(offer, store, dao) }
             } catch (t: Throwable) {
                 Log.w(TAG, "Parse failed", t)
             }
         }
     }
 
-    /**
-     * Heuristic detector for Spark's post-accept screen — the view that appears immediately
-     * after the user taps Accept on an offer. No Accept button (that's the offer-card screen),
-     * but text signals that indicate "you've committed to this trip":
-     *   "Start trip", "Pick up at", "Heading to", "Begin shopping", "Navigate to".
-     *
-     * Strictly read-only: walks the accessibility tree, returns true/false based on text.
-     * If Spark redesigns this screen, this detector will go quiet until we update the
-     * pattern list — but it won't false-positive into clicking anything (we never click).
-     */
-    private fun looksLikePostAcceptScreen(root: AccessibilityNodeInfo): Boolean {
-        val text = collectTreeText(root).lowercase()
-        if (text.contains("accept")) return false  // still on the offer card
-        return POST_ACCEPT_SIGNALS.any { text.contains(it) }
-    }
-
-    private fun collectTreeText(node: AccessibilityNodeInfo?): String {
-        if (node == null) return ""
-        val sb = StringBuilder()
-        walkText(node, sb, depthLeft = 12)
-        return sb.toString()
-    }
-
-    private fun walkText(node: AccessibilityNodeInfo, sb: StringBuilder, depthLeft: Int) {
-        node.text?.toString()?.takeIf { it.isNotBlank() }?.let { sb.append(it).append('\n') }
-        node.contentDescription?.toString()?.takeIf { it.isNotBlank() }?.let {
-            sb.append(it).append('\n')
-        }
-        if (depthLeft <= 0) return
-        for (i in 0 until node.childCount) {
-            val child = node.getChild(i) ?: continue
-            walkText(child, sb, depthLeft - 1)
-        }
-    }
+    // v3.11: post-accept-screen auto-detection removed. The tree-walking detector was added
+    // in v3.10 but the migration bug (see CapturedOffer.accepted docs) silently killed
+    // verdict notifications entirely on v3.10. The dialog-confirm path remains the only way
+    // captures get the accepted flag. v3.12 may re-add auto-detection once we've validated
+    // the schema fix on a real shift.
 
     private suspend fun handleOffer(
         offer: ParsedOffer,
@@ -259,19 +218,5 @@ class SparkAccessibilityService : AccessibilityService() {
 
         /** Within this window, repeat sightings of the same offer signature are suppressed. */
         private const val DEDUP_TTL_MS = 10_000L
-
-        /** v3.10: only flag captures from the last 5 minutes as auto-accepted. */
-        private const val ACCEPT_DETECT_LOOKBACK_MS = 5L * 60_000L
-
-        /** Text patterns that strongly suggest Spark's post-accept screen. Lowercased on match. */
-        private val POST_ACCEPT_SIGNALS = listOf(
-            "start trip",
-            "pick up at",
-            "heading to",
-            "begin shopping",
-            "begin shop",
-            "navigate to",
-            "on the way",
-        )
     }
 }

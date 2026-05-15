@@ -1,5 +1,6 @@
 package com.sparkdecision.app.data
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.PrimaryKey
 
@@ -28,10 +29,17 @@ data class CapturedOffer(
     val cashAfterGas: Double,
     val profitAfterVehicleCost: Double,
     /**
-     * v3.10: true once the user actually tapped Accept in Spark for this offer. Set by either:
-     *   (a) SparkAccessibilityService detecting Spark's post-accept screen transition, or
-     *   (b) the user starting a trip via the verdict-notification → StartTripDialog flow.
-     * Always false on insert; flipped to true asynchronously when an accept signal arrives.
+     * v3.10/v3.11: true once the user committed to this offer via the Start Trip dialog
+     * (notification tap → confirm). v3.11 dropped the auto-detection-via-accessibility path
+     * that broke v3.10 — only the explicit dialog-confirm flow sets this.
+     *
+     * @ColumnInfo(defaultValue = "0") is REQUIRED here — without it, Room's strict schema
+     * validation rejects the v3→v4 migration (which adds the column with DEFAULT 0) because
+     * the entity expects no default clause. That mismatch threw IllegalStateException on
+     * first DB access, silently broke handleOffer in the accessibility service, and killed
+     * verdict notifications entirely in v3.10. With the annotation, Room's expected schema
+     * matches what the migration actually produces.
      */
+    @ColumnInfo(defaultValue = "0")
     val accepted: Boolean = false,
 )

@@ -33,10 +33,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.Color
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -148,27 +150,27 @@ fun CapturesScreen(
                 }
             }
             item {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        DecisionFilter.values().forEach { f ->
-                            FilterChip(
-                                selected = decisionFilter == f,
-                                onClick = { decisionFilter = f },
-                                label = { Text(f.label) },
-                                colors = FilterChipDefaults.filterChipColors(),
-                            )
-                        }
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        DateFilter.values().forEach { d ->
-                            FilterChip(
-                                selected = dateFilter == d,
-                                onClick = { dateFilter = d },
-                                label = { Text(d.label) },
-                                colors = FilterChipDefaults.filterChipColors(),
-                            )
-                        }
-                    }
+                // v3.11: three compact dropdown chips replace the messy two-row chip grid.
+                // Each shows its current selection inline; tap → menu of options. Fits any
+                // screen width without wrapping. The "(filtering)" indicator on the chip
+                // makes it obvious when a non-default filter is active.
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterDropdown(
+                        label = "When",
+                        current = dateFilter.label,
+                        options = DateFilter.values().toList(),
+                        isActive = dateFilter != DateFilter.All,
+                        optionLabel = { it.label },
+                        onSelect = { dateFilter = it },
+                    )
+                    FilterDropdown(
+                        label = "Verdict",
+                        current = decisionFilter.label,
+                        options = DecisionFilter.values().toList(),
+                        isActive = decisionFilter != DecisionFilter.All,
+                        optionLabel = { it.label },
+                        onSelect = { decisionFilter = it },
+                    )
                 }
             }
         }
@@ -371,6 +373,51 @@ private fun CapturedOfferRow(
                         shape = RoundedCornerShape(12.dp),
                     ) { Text("Start trip from this offer") }
                 }
+            }
+        }
+    }
+}
+
+/**
+ * Compact filter chip with an inline dropdown menu. The chip shows its label + current
+ * selection (e.g., "When · Today"). Tap to open a menu of the available options. Cleaner
+ * than the v3.9 double row of FilterChips, which wrapped awkwardly on narrow screens.
+ */
+@Composable
+private fun <T> FilterDropdown(
+    label: String,
+    current: String,
+    options: List<T>,
+    isActive: Boolean,
+    optionLabel: (T) -> String,
+    onSelect: (T) -> Unit,
+) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        AssistChip(
+            onClick = { open = true },
+            label = { Text("$label · $current") },
+            colors = if (isActive) {
+                AssistChipDefaults.assistChipColors(
+                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                    labelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                )
+            } else {
+                AssistChipDefaults.assistChipColors()
+            },
+        )
+        DropdownMenu(
+            expanded = open,
+            onDismissRequest = { open = false },
+        ) {
+            options.forEach { option ->
+                DropdownMenuItem(
+                    text = { Text(optionLabel(option)) },
+                    onClick = {
+                        onSelect(option)
+                        open = false
+                    },
+                )
             }
         }
     }
