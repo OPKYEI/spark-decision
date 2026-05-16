@@ -137,6 +137,7 @@ fun SparkApp(
                             orderType = capture.orderType,
                             decisionScore = capture.score,
                             decisionLabel = capture.decisionRaw,
+                            captureId = capture.id,
                         )
                     },
                 )
@@ -157,8 +158,9 @@ fun SparkApp(
                 onStart = { trip ->
                     // Dialog path = user is committing to a Spark offer. Flag the matching
                     // capture as accepted so the Captures tab can distinguish "offers I took"
-                    // from "offers I just saw."
-                    tripsVm.startTripAndMarkAccepted(trip)
+                    // from "offers I just saw." Prefer direct ID match (carried through the
+                    // notification intent) over content-hash fallback.
+                    tripsVm.startTripAndMarkAccepted(trip, effectivePending.captureId)
                     onPendingOfferHandled()
                     localPendingOffer = null
                 },

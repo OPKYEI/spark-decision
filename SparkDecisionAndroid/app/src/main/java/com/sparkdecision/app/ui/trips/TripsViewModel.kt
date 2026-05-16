@@ -59,15 +59,24 @@ class TripsViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /**
-     * v3.10: start an active trip AND flag the matching CapturedOffer as accepted. Used by
-     * the notification-tap and capture-prefill StartTripDialog paths — those came from a real
-     * Spark offer the user is now committing to. Not used by Single/Batch's Start Trip
-     * button since those flows might be hypothetical price-checks, not actual accepts.
+     * v3.12: start an active trip AND flag the corresponding CapturedOffer as accepted. The
+     * preferred path is by direct row ID (passed from the notification intent or the capture
+     * row tap) — bulletproof, no Double-equality SQL match. Falls back to content-hash match
+     * when captureId is 0L (e.g. legacy intents, or pending offers built without an ID).
      */
-    fun startTripAndMarkAccepted(trip: ActiveTrip) {
+    fun startTripAndMarkAccepted(trip: ActiveTrip, captureId: Long = 0L) {
         activeStore.start(trip)
         viewModelScope.launch(Dispatchers.IO) {
             val capturesDao = AppDatabase.get(getApplication()).capturedOfferDao()
+            if (captureId > 0L) {
+                val updated = capturesDao.markAcceptedById(captureId)
+                android.util.Log.d(
+                    "TripsViewModel",
+                    "marked accepted by id=$captureId, updated=$updated",
+                )
+                return@launch
+            }
+            // Fallback: content-hash match within the last 5 minutes.
             val sinceMs = System.currentTimeMillis() - 5L * 60_000L
             val match = capturesDao.findRecentUnacceptedMatching(
                 pay = trip.pay,
@@ -76,7 +85,18 @@ class TripsViewModel(app: Application) : AndroidViewModel(app) {
                 stops = trip.stops,
                 sinceMs = sinceMs,
             )
-            match?.let { capturesDao.markAcceptedById(it.id) }
+            if (match != null) {
+                capturesDao.markAcceptedById(match.id)
+                android.util.Log.d(
+                    "TripsViewModel",
+                    "marked accepted by content-match id=${match.id} (pay=${trip.pay} miles=${trip.shownMiles})",
+                )
+            } else {
+                android.util.Log.w(
+                    "TripsViewModel",
+                    "no matching capture to mark accepted (pay=${trip.pay} miles=${trip.shownMiles} minutes=${trip.shownMinutes} stops=${trip.stops})",
+                )
+            }
         }
     }
 

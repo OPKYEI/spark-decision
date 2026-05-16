@@ -62,6 +62,7 @@ object OfferNotifier {
         metrics: OfferMetrics,
         score: ScoreResult,
         dedupKey: String,
+        captureId: Long,
     ) {
         ensureChannel(context)
 
@@ -95,6 +96,7 @@ object OfferNotifier {
                 orderType = offer.orderType.orEmpty(),
                 decisionScore = score.score,
                 decisionLabel = score.decision.name,
+                captureId = captureId,
             )
         }
         // Use the dedupKey hash as the request code so each distinct offer gets its own

@@ -38,6 +38,10 @@ class SparkAccessibilityService : AccessibilityService() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     @Volatile private var lastParseAt = 0L
+    /** v3.12: elapsedRealtime of the most recent successful capture. Used to gate the
+     *  post-accept-screen auto-detector — only worth tree-walking when an offer was
+     *  recently visible (Spark's not idle). */
+    @Volatile private var lastCaptureAt = 0L
 
     /** Offer signatures we've notified about recently, with their post timestamps. */
     private val recentDedup = mutableMapOf<String, Long>()
@@ -70,26 +74,93 @@ class SparkAccessibilityService : AccessibilityService() {
         scope.launch {
             try {
                 val offers = OfferAccessibilityParser.parse(root)
-                if (offers.isEmpty()) return@launch
-                lastParseAt = SystemClock.elapsedRealtime()
-
                 val ctx = applicationContext
-                val store = SettingsStore.get(ctx)
-                if (!store.current().autoCaptureEnabled) return@launch
 
-                val dao = AppDatabase.get(ctx).capturedOfferDao()
-                offers.forEach { offer -> handleOffer(offer, store, dao) }
+                if (offers.isNotEmpty()) {
+                    lastParseAt = SystemClock.elapsedRealtime()
+                    val store = SettingsStore.get(ctx)
+                    if (!store.current().autoCaptureEnabled) return@launch
+                    val dao = AppDatabase.get(ctx).capturedOfferDao()
+                    offers.forEach { offer -> handleOffer(offer, store, dao) }
+                } else {
+                    // No offers on screen right now. If we had a capture in the last 60
+                    // seconds AND this looks like Spark's post-accept screen, the user just
+                    // accepted that capture in Spark — flag it.
+                    maybeAutoFlagAcceptedFromPostAcceptScreen(ctx, root)
+                }
             } catch (t: Throwable) {
                 Log.w(TAG, "Parse failed", t)
             }
         }
     }
 
-    // v3.11: post-accept-screen auto-detection removed. The tree-walking detector was added
-    // in v3.10 but the migration bug (see CapturedOffer.accepted docs) silently killed
-    // verdict notifications entirely on v3.10. The dialog-confirm path remains the only way
-    // captures get the accepted flag. v3.12 may re-add auto-detection once we've validated
-    // the schema fix on a real shift.
+    /**
+     * v3.12: gated post-accept-screen auto-detector. Only does work when there's been a
+     * recent capture (within ACCEPT_DETECT_GATE_MS) — no idle tree-walking. Wrapped in its
+     * own try/catch so a failure here cannot affect the verdict-notification path that runs
+     * in the offers.isNotEmpty() branch above.
+     */
+    private suspend fun maybeAutoFlagAcceptedFromPostAcceptScreen(
+        ctx: android.content.Context,
+        root: AccessibilityNodeInfo,
+    ) {
+        val now = SystemClock.elapsedRealtime()
+        if (lastCaptureAt == 0L || now - lastCaptureAt > ACCEPT_DETECT_GATE_MS) return
+        try {
+            if (!looksLikePostAcceptScreen(root)) return
+            val dao = AppDatabase.get(ctx).capturedOfferDao()
+            val sinceMs = System.currentTimeMillis() - ACCEPT_DETECT_LOOKBACK_MS
+            val updated = dao.markLatestAccepted(sinceMs)
+            if (updated > 0) {
+                Log.d(TAG, "auto-flagged latest capture accepted (post-accept screen)")
+                // Don't fire repeatedly — drop the gate so we don't keep re-flagging while
+                // the screen remains visible. Reset on next capture.
+                lastCaptureAt = 0L
+            }
+        } catch (t: Throwable) {
+            Log.w(TAG, "post-accept detect failed (non-fatal)", t)
+        }
+    }
+
+    /**
+     * Heuristic detector for Spark's post-accept screen — the view that appears immediately
+     * after the user taps Accept on an offer. No Accept button (that's the offer-card
+     * screen), but text signals indicating "you've committed to this trip":
+     *   "start trip", "pick up at", "heading to", "begin shopping", "navigate to".
+     *
+     * Strictly read-only — walks the tree, returns true/false. Depth-limited and short-
+     * circuits as soon as a signal is found, so the tree walk cost is bounded.
+     */
+    private fun looksLikePostAcceptScreen(root: AccessibilityNodeInfo): Boolean {
+        // Short-circuit walk: stop as soon as we find any post-accept signal.
+        var found = false
+        var sawAccept = false
+        walkTextShortCircuit(root, depthLeft = 10) { text ->
+            val lower = text.lowercase()
+            if (lower.contains("accept")) { sawAccept = true; return@walkTextShortCircuit true }
+            if (POST_ACCEPT_SIGNALS.any { lower.contains(it) }) { found = true; return@walkTextShortCircuit true }
+            false
+        }
+        return found && !sawAccept
+    }
+
+    private fun walkTextShortCircuit(
+        node: AccessibilityNodeInfo?,
+        depthLeft: Int,
+        onText: (String) -> Boolean,
+    ): Boolean {
+        if (node == null) return false
+        node.text?.toString()?.takeIf { it.isNotBlank() }?.let { if (onText(it)) return true }
+        node.contentDescription?.toString()?.takeIf { it.isNotBlank() }?.let {
+            if (onText(it)) return true
+        }
+        if (depthLeft <= 0) return false
+        for (i in 0 until node.childCount) {
+            val child = node.getChild(i) ?: continue
+            if (walkTextShortCircuit(child, depthLeft - 1, onText)) return true
+        }
+        return false
+    }
 
     private suspend fun handleOffer(
         offer: ParsedOffer,
@@ -162,9 +233,15 @@ class SparkAccessibilityService : AccessibilityService() {
             cashAfterGas = metrics.cashAfterGas,
             profitAfterVehicleCost = metrics.conservativeProfit,
         )
-        runCatching { dao.insert(captured) }
+        // v3.12: capture the insert's returned row ID so the notification tap → Start Trip
+        // path can flip THIS row's accepted flag directly. The previous content-hash match
+        // could miss due to value drift or multi-offer ambiguity.
+        val capturedId = runCatching { dao.insert(captured) }.getOrDefault(0L)
+        // Also remember the capture timestamp so the post-accept-screen auto-detector knows
+        // there was recent activity worth tree-walking for.
+        lastCaptureAt = SystemClock.elapsedRealtime()
 
-        OfferNotifier.post(applicationContext, offer, metrics, score, key)
+        OfferNotifier.post(applicationContext, offer, metrics, score, key, capturedId)
     }
 
     /**
@@ -218,5 +295,21 @@ class SparkAccessibilityService : AccessibilityService() {
 
         /** Within this window, repeat sightings of the same offer signature are suppressed. */
         private const val DEDUP_TTL_MS = 10_000L
+
+        /** v3.12: only consider post-accept-screen text-walking if a capture was within this window. */
+        private const val ACCEPT_DETECT_GATE_MS = 60_000L
+
+        /** v3.12: only flag captures from the last 5 min as auto-accepted (epoch-based). */
+        private const val ACCEPT_DETECT_LOOKBACK_MS = 5L * 60_000L
+
+        /** Text fragments that strongly suggest Spark's post-accept screen. Lowercased on match. */
+        private val POST_ACCEPT_SIGNALS = listOf(
+            "start trip",
+            "pick up at",
+            "heading to",
+            "begin shopping",
+            "begin shop",
+            "navigate to",
+        )
     }
 }
