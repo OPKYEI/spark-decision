@@ -37,6 +37,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -136,30 +139,64 @@ fun TripsScreen(
         item { StatsCard(stats) }
 
         item {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(
-                    onClick = {
-                        if (trips.isNotEmpty()) {
-                            val s = SettingsStore.get(ctx).current()
-                            val intent = CsvExporter.writeAndShare(ctx, trips, s.gasPricePerGallon, s.mpg, s.vehicleCostPerMile)
-                            ctx.startActivity(Intent.createChooser(intent, "Export trips CSV"))
+            var importToast by remember { mutableStateOf<String?>(null) }
+            val importScope = rememberCoroutineScope()
+            val importLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+                androidx.activity.result.contract.ActivityResultContracts.OpenDocument(),
+            ) { uri ->
+                if (uri == null) return@rememberLauncherForActivityResult
+                importScope.launch {
+                    runCatching {
+                        val added = withContext(kotlinx.coroutines.Dispatchers.IO) {
+                            viewModel.importBackup(uri)
                         }
-                    },
-                    enabled = trips.isNotEmpty(),
-                    modifier = Modifier.weight(1f).height(48.dp),
-                    shape = RoundedCornerShape(14.dp),
-                ) {
-                    Icon(Icons.Outlined.FileDownload, null)
-                    Spacer(Modifier.size(6.dp))
-                    Text("Export CSV")
+                        importToast = "Imported $added new trip${if (added == 1) "" else "s"}."
+                    }.onFailure {
+                        importToast = "Import failed: ${it.message ?: it::class.java.simpleName}"
+                    }
+                }
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = {
+                            if (trips.isNotEmpty()) {
+                                val s = SettingsStore.get(ctx).current()
+                                val intent = CsvExporter.writeAndShare(ctx, trips, s.gasPricePerGallon, s.mpg, s.vehicleCostPerMile)
+                                ctx.startActivity(Intent.createChooser(intent, "Export trips CSV"))
+                            }
+                        },
+                        enabled = trips.isNotEmpty(),
+                        modifier = Modifier.weight(1f).height(48.dp),
+                        shape = RoundedCornerShape(14.dp),
+                    ) {
+                        Icon(Icons.Outlined.FileDownload, null)
+                        Spacer(Modifier.size(6.dp))
+                        Text("Export CSV")
+                    }
+                    OutlinedButton(
+                        onClick = { shareMoneySplitSummary(ctx, moneySplit) },
+                        enabled = moneySplit.completedTrips > 0,
+                        modifier = Modifier.weight(1f).height(48.dp),
+                        shape = RoundedCornerShape(14.dp),
+                    ) {
+                        Text("Share summary")
+                    }
                 }
                 OutlinedButton(
-                    onClick = { shareMoneySplitSummary(ctx, moneySplit) },
-                    enabled = moneySplit.completedTrips > 0,
-                    modifier = Modifier.weight(1f).height(48.dp),
+                    onClick = { importLauncher.launch(arrayOf("text/*", "text/csv", "text/comma-separated-values", "*/*")) },
+                    modifier = Modifier.fillMaxWidth().height(48.dp),
                     shape = RoundedCornerShape(14.dp),
-                ) {
-                    Text("Share summary")
+                ) { Text("Import trips from backup CSV") }
+                Text(
+                    "Tip: every saved trip auto-backs up to your phone's Downloads folder as " +
+                        "spark-decision-trips-<date>.csv. Pick that file here after a reinstall " +
+                        "to restore the records.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                importToast?.let {
+                    Text(it, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                 }
             }
         }

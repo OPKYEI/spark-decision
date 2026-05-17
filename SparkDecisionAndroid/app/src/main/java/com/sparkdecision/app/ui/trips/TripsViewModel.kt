@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.sparkdecision.app.data.ActiveTrip
 import com.sparkdecision.app.data.ActiveTripStore
 import com.sparkdecision.app.data.AppDatabase
+import com.sparkdecision.app.data.TripBackup
 import com.sparkdecision.app.data.CalibrationStore
 import com.sparkdecision.app.data.Insights
 import com.sparkdecision.app.data.InsightsCalculator
@@ -137,8 +138,25 @@ class TripsViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch(Dispatchers.IO) {
             dao.insert(trip)
             activeStore.clear()
+            // v3.16: write a fresh CSV snapshot of every trip to Downloads/ on every save
+            // so data survives uninstall (Android auto-backup only fires every 24h on
+            // idle+charging+WiFi, often too late). User-visible file, no permission needed
+            // via MediaStore on Android 10+.
+            val all = dao.getAllSync()
+            val s = settings.current()
+            TripBackup.autoBackup(getApplication(), all, s.gasPricePerGallon, s.mpg, s.vehicleCostPerMile)
         }
     }
+
+    /** Sync (one-shot) read of all trips for the backup writer. */
+    suspend fun allTripsOnce(): List<Trip> = dao.getAllSync()
+
+    /**
+     * v3.16: restore trips from a previously-exported CSV. Idempotent — existing rows by
+     * (startTimestamp, pay) are skipped. Returns the count of NEW trips inserted.
+     */
+    suspend fun importBackup(uri: android.net.Uri): Int =
+        TripBackup.importFromUri(getApplication(), uri)
 
     /**
      * Called from the active-trip banner's End-trip bottom sheet. Saves a full Trip row using
