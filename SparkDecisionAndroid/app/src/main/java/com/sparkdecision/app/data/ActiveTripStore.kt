@@ -30,7 +30,7 @@ data class ActiveTrip(
     val allDropOffsDone: Boolean get() = dropOffMillis.size >= stops
 }
 
-class ActiveTripStore(context: Context) {
+class ActiveTripStore private constructor(context: Context) {
 
     private val prefs: SharedPreferences =
         context.applicationContext.getSharedPreferences("active_trip", Context.MODE_PRIVATE)
@@ -145,6 +145,19 @@ class ActiveTripStore(context: Context) {
     }
 
     companion object {
+        /**
+         * v3.15: singleton accessor. Prior to this, TripsViewModel created its own store
+         * instance and ActiveTripBanner created another. Each had its own _state
+         * MutableStateFlow, so a `clear()` from one (e.g., end-trip in the Trips tab) did
+         * NOT update the other — the banner kept showing the active trip even after it had
+         * been ended. Singleton guarantees all observers see one source of truth.
+         */
+        @Volatile private var INSTANCE: ActiveTripStore? = null
+
+        fun get(context: Context): ActiveTripStore = INSTANCE ?: synchronized(this) {
+            INSTANCE ?: ActiveTripStore(context).also { INSTANCE = it }
+        }
+
         private const val KEY_PRESENT = "present"
         private const val KEY_PAY = "pay"
         private const val KEY_SHOWN_MILES = "shown_miles"

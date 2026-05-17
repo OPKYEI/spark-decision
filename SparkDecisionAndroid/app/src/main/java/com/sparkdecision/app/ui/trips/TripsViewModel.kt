@@ -25,7 +25,7 @@ class TripsViewModel(app: Application) : AndroidViewModel(app) {
 
     private val dao = AppDatabase.get(app).tripDao()
     private val settings = SettingsStore.get(app)
-    val activeStore = ActiveTripStore(app)
+    val activeStore = ActiveTripStore.get(app)
 
     init {
         // Keep CalibrationStore in sync with the trip log so any screen can read it.

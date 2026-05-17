@@ -66,7 +66,9 @@ import kotlinx.coroutines.delay
 @Composable
 fun ActiveTripBanner(onEnd: (ActiveTrip, Double) -> Unit) {
     val ctx = LocalContext.current
-    val store = remember { ActiveTripStore(ctx) }
+    // v3.15: shared singleton (was `ActiveTripStore(ctx)` per-callsite, which gave the
+    // banner its own MutableStateFlow — clearing from elsewhere didn't propagate here).
+    val store = remember { ActiveTripStore.get(ctx) }
     val activeTrip by store.state.collectAsStateWithLifecycle()
     val trip = activeTrip ?: return
 
