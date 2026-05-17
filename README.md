@@ -4,21 +4,18 @@ An Android helper app for Walmart Spark Drivers. Reads each offer card as it app
 
 ## Recommended build
 
-**v3.9 (`android-v3.9-quality-of-life`) is the current stable, recommended build — *crème de la crème*.**
+**v3.14 (`android-v3.14-restore-auto-detect`) is the current latest build.**
 
-Everything in v3.6 plus:
-- Trip flow: notification tap → Start Trip dialog → persistent banner with sub-phase buttons (At store / Left store / Drop-offs / End trip).
-- Daily/weekly/monthly budget dashboard on the Trips tab.
-- Tap-to-expand capture cards showing the verdict reasoning.
-- Captures filter chips (decision + date) and a CSV file share that includes only the filtered subset.
-- Permissions watchdog banner that warns when accessibility/notifications are off.
-- First-launch onboarding dialog.
-- Active-trip phase-time editing (tap any phase row to adjust the timestamp).
-- Sharable text summary of the current period's earnings.
+Everything in v3.9 plus:
+- **Accepted-offer tracking** — captures get a green `ACCEPTED` badge once you confirm the Start Trip dialog (direct row-ID lookup, no fuzzy matching). Plus a gated, isolated auto-detector that watches for Spark's post-accept screen text and flags the matching capture when you accept in Spark without tapping our notification.
+- **"Accepted" filter** in the redesigned Captures-tab filter dropdowns.
+- **Cleaner filter UI** — single row of compact dropdown chips (`When · Today ▾` / `Verdict · All ▾`) instead of the v3.9 double row of FilterChips.
 
-Latest APK: <https://github.com/OPKYEI/spark-decision/releases/tag/android-v3.9-quality-of-life>
+**Fall-back stable**: `android-v3.9-quality-of-life` — proven on multiple shifts, no accepted-tracking, simpler.
 
-## What's also in v3.9
+Latest APK: <https://github.com/OPKYEI/spark-decision/releases/tag/android-v3.14-restore-auto-detect>
+
+## What's also in v3.14
 
 - Single-offer manual calculator with **screenshot import** (OCRs a Spark offer screenshot and pre-fills the form).
 - Batch ranking screen for comparing multiple offers.
@@ -31,7 +28,12 @@ Latest APK: <https://github.com/OPKYEI/spark-decision/releases/tag/android-v3.9-
 
 | Tag | Status | Notes |
 |---|---|---|
-| `android-v3.9-quality-of-life` | **Stable, recommended (crème de la crème)** | Trip flow + dashboard + tap-to-expand + filters + permissions watchdog + onboarding + phase-time editing + share summary. Field-confirmed May 13. Fall back to this when anything new breaks. |
+| `android-v3.14-restore-auto-detect` | Current latest | v3.12 functionality with the version bumped to clear the v3.13 confusion. Adds accepted-offer tracking (badge + filter + dialog-confirm + auto-detection) on top of v3.9. |
+| `android-v3.13-drop-auto-detect-keep-id-mark` | Withdrawn | Removed auto-detection in error. The "v3.12 doesn't fire" report it was responding to turned out to be a notification permission off on the device, not a v3.12 bug. v3.14 reverts it. |
+| `android-v3.12-capture-id-and-safer-auto-detect` | Functional | Same code as v3.14 (which is preferred since version number is monotonic). |
+| `android-v3.11-fix-v3.10-migration` | Functional | Fixed v3.10's silent migration crash, dropped auto-detection. |
+| `android-v3.10-auto-detect-accepted` | Withdrawn | Migration bug killed verdict notifications. Fixed in v3.11. |
+| `android-v3.9-quality-of-life` | **Stable fall-back** | Trip flow + dashboard + tap-to-expand + filters + permissions watchdog + onboarding + phase-time editing + share summary. Field-confirmed May 13. No accepted-tracking. Fall back to this if anything in v3.10+ breaks. |
 | `android-v3.8-capture-reason` | Stable predecessor | Empty defaults on Single/Batch + reason text on expanded captures. |
 | `android-v3.7-trip-flow` | Stable predecessor | First version of trip flow with notification-tap → Start Trip dialog + persistent banner + sub-phase buttons. |
 | `android-v3.6-compact-cards` | Stable predecessor | Compact two-line capture cards + alternating tones + visible verdict stripe + About card. |
