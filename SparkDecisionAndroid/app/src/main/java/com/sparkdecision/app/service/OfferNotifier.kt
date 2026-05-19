@@ -136,6 +136,67 @@ object OfferNotifier {
     private fun notificationIdFor(dedupKey: String): Int =
         dedupKey.hashCode() and 0x7FFFFFFF
 
+    /**
+     * v3.17: trip-start reminder. Fired by the post-accept-screen auto-detector after the
+     * user accepts an offer in Spark AND no active trip is running in our app. Solves the
+     * "I keep forgetting to start the trip" complaint — tap → existing StartTripDialog
+     * prefilled with this capture's data → Start.
+     */
+    fun postTripReminder(
+        context: android.content.Context,
+        capture: com.sparkdecision.app.data.CapturedOffer,
+    ) {
+        ensureChannel(context)
+
+        val tapIntent = Intent(context, MainActivity::class.java).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            com.sparkdecision.app.data.PendingOfferStart.writeTo(
+                this,
+                pay = capture.pay,
+                miles = capture.sparkMiles,
+                minutes = capture.sparkMinutes,
+                stops = capture.stops,
+                orderType = capture.orderType,
+                decisionScore = capture.score,
+                decisionLabel = capture.decisionRaw,
+                captureId = capture.id,
+            )
+        }
+        val requestCode = ("reminder-" + capture.id).hashCode() and 0x7FFFFFFF
+        val pi = PendingIntent.getActivity(
+            context, requestCode, tapIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+
+        val stopsText = if (capture.stops == 1) "1 stop" else "${capture.stops} stops"
+        val notif: Notification = NotificationCompat.Builder(context, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_stat_notify)
+            .setColor(Color.parseColor("#0B6A3A"))
+            .setColorized(true)
+            .setContentTitle("Start trip tracking?")
+            .setContentText(
+                "You accepted ${Format.money(capture.pay)} · " +
+                    "${"%.1f".format(capture.sparkMiles)} mi · $stopsText",
+            )
+            .setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setAutoCancel(true)
+            .setContentIntent(pi)
+            .setOnlyAlertOnce(false)
+            // Auto-dismiss after 2 min — by then user is well into the drive and dismissal
+            // declutters the shade.
+            .setTimeoutAfter(2L * 60_000L)
+            .build()
+
+        val notifId = requestCode
+        try {
+            context.getSystemService(NotificationManager::class.java).notify(notifId, notif)
+        } catch (_: SecurityException) {
+            // POST_NOTIFICATIONS not granted yet — silently no-op.
+        }
+    }
+
     private fun buildTitle(pay: Double?, decision: Decision): String {
         val payStr = pay?.let { Format.money(it) } ?: "--"
         return "${decision.label()} · $payStr"

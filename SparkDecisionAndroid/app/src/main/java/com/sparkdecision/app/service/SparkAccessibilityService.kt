@@ -116,6 +116,18 @@ class SparkAccessibilityService : AccessibilityService() {
                 // Don't fire repeatedly — drop the gate so we don't keep re-flagging while
                 // the screen remains visible. Reset on next capture.
                 lastCaptureAt = 0L
+
+                // v3.17: if our app has no active trip, fire a reminder notification so the
+                // user is prompted to start trip-tracking. Solves the "I keep forgetting to
+                // tap Start Trip" gap. Skipped when a trip is already active.
+                val activeStore = com.sparkdecision.app.data.ActiveTripStore.get(ctx)
+                if (activeStore.state.value == null) {
+                    val capture = dao.findLatestAccepted(sinceMs)
+                    if (capture != null) {
+                        OfferNotifier.postTripReminder(ctx, capture)
+                        Log.d(TAG, "posted trip-start reminder for capture id=${capture.id}")
+                    }
+                }
             }
         } catch (t: Throwable) {
             Log.w(TAG, "post-accept detect failed (non-fatal)", t)

@@ -53,6 +53,13 @@ interface CapturedOfferDao {
     @Query("UPDATE captured_offers SET accepted = 1 WHERE id = :id")
     suspend fun markAcceptedById(id: Long): Int
 
+    /** v3.17: most-recent accepted capture, used to fire the trip-start reminder notification. */
+    @Query(
+        "SELECT * FROM captured_offers WHERE accepted = 1 AND capturedAt > :sinceMs " +
+            "ORDER BY capturedAt DESC LIMIT 1",
+    )
+    suspend fun findLatestAccepted(sinceMs: Long): CapturedOffer?
+
     /** Find the most-recent unaccepted capture matching the offer the user is starting a trip for. */
     @Query(
         "SELECT * FROM captured_offers WHERE accepted = 0 AND pay = :pay AND sparkMiles = :miles " +
