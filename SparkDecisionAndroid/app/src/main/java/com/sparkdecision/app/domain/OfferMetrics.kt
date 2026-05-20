@@ -37,28 +37,19 @@ data class OfferMetrics(
  * about whether learned values are "on".
  */
 /**
- * Default round-trip multiplier — used before learned calibration kicks in.
+ * Default return-trip distance from the last drop-off back to base (the Walmart pickup
+ * area where the driver waits between offers). Used when stops >= 2; for 1-stop trips the
+ * "forward = return" symmetric model still applies.
  *
- * v3.17: stops-aware. The old fixed 2.0× assumed the return drive equals the forward leg
- * — true for 1-stop offers (out and back) but wildly wrong for multi-stop runs. Spark's
- * quoted miles already cover the path through all N stops; the return is only the distance
- * from the LAST stop back to base, which doesn't grow with N. So the ratio
- * total/forward = 1 + return/forward shrinks as forward grows.
- *
- * Heuristic: assume `return ≈ forward / stops` (the last stop is roughly the "centroid" of
- * the stop distribution). Multiplier = 1 + 1/stops. Clamped to [1.2, 2.0] so the model
- * never goes below 20% extra for the drive back and never above the original 2.0×.
- *
- *   1 stop  → 2.00×   (unchanged)
- *   2 stops → 1.50×
- *   3 stops → 1.33×
- *   4 stops → 1.25×
- *   5+      → 1.20×   (floor)
+ * v3.18 design (replaces v3.17's multiplier-based heuristic): for a multi-stop trip,
+ * Spark's quoted miles is the full forward route store → s1 → s2 → … → sN. The return
+ * from sN is bounded by how far Spark batches drop-offs (a service-area limit), NOT by
+ * how many stops or how long the forward route was. A 9-stop / 45-mile run still ends
+ * ~5-15 mi from the store — not 45 mi away. So a fixed-ish return models reality better
+ * than any multiplier curve. 10 mi is a reasonable nationwide default; calibration will
+ * eventually replace this with the user's measured value.
  */
-internal fun defaultRoundTripMultiplier(stops: Int): Double {
-    val n = stops.coerceAtLeast(1)
-    return (1.0 + 1.0 / n).coerceIn(1.2, 2.0)
-}
+internal const val DEFAULT_RETURN_DISTANCE_MILES = 10.0
 
 fun OfferInput.metrics(
     settings: Settings = Settings.DEFAULT,
@@ -66,9 +57,20 @@ fun OfferInput.metrics(
 ): OfferMetrics {
     val hasMiles = sparkMiles > 0
     val hasMinutes = sparkMinutes > 0
-    val multiplier = if (calibration.hasData) calibration.milesMultiplier
-                     else defaultRoundTripMultiplier(stops)
-    val miles = if (roundTrip) sparkMiles * multiplier else sparkMiles
+    // v3.18: two-branch round-trip model.
+    //   1 stop:  forward = return = customer's distance, so realMiles = 2 × forward.
+    //            Calibration's multiplier overrides this once 10+ trips are logged.
+    //   2+ stops: realMiles = forward + DEFAULT_RETURN_DISTANCE_MILES. The forward route
+    //             grows with stops (Spark already covers all of them); return stays
+    //             roughly constant. Calibration of R for multi-stop is a future feature.
+    val miles = when {
+        !roundTrip -> sparkMiles
+        stops <= 1 -> {
+            val multiplier = if (calibration.hasData) calibration.milesMultiplier else 2.0
+            sparkMiles * multiplier
+        }
+        else -> sparkMiles + DEFAULT_RETURN_DISTANCE_MILES
+    }
     val minutes = (sparkMinutes + extraMinutes).coerceAtLeast(1)
     val hours = minutes / 60.0
     val ppm = if (hasMiles && miles > 0) pay / miles else 0.0
