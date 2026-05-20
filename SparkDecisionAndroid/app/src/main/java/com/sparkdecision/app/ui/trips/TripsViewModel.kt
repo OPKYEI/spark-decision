@@ -109,8 +109,14 @@ class TripsViewModel(app: Application) : AndroidViewModel(app) {
         activeStore.clear()
     }
 
+    /**
+     * v3.19: end-of-trip is required to carry a non-null ending odometer reading. The two
+     * call sites (active-trip banner + Trips-tab End dialog) both validate the input before
+     * invoking this; calibration trains on (odometerEnd - odometerStart), so partial data
+     * would just be filtered out and waste the user's tap-through anyway.
+     */
     fun endTrip(
-        odometerEnd: Double?,
+        odometerEnd: Double,
         gasPricePerGallon: Double,
         worthIt: Boolean,
         notes: String,
@@ -205,5 +211,16 @@ class TripsViewModel(app: Application) : AndroidViewModel(app) {
 
     fun deleteTrip(trip: Trip) {
         viewModelScope.launch(Dispatchers.IO) { dao.delete(trip) }
+    }
+
+    /**
+     * v3.19: wipe ALL completed trip rows. Used when the user wants calibration to retrain
+     * from a clean slate (e.g., early trips had partial/wrong odometer data and were
+     * skewing milesMultiplier). Captures are NOT touched — they're a separate dataset.
+     * Auto-backup CSVs in Downloads/ are not touched either, so the user can re-import
+     * specific historical trips selectively if they change their mind.
+     */
+    fun clearAllTrips() {
+        viewModelScope.launch(Dispatchers.IO) { dao.deleteAll() }
     }
 }

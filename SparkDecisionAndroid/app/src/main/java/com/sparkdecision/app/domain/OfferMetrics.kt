@@ -57,15 +57,19 @@ fun OfferInput.metrics(
 ): OfferMetrics {
     val hasMiles = sparkMiles > 0
     val hasMinutes = sparkMinutes > 0
-    // v3.18: two-branch round-trip model.
-    //   1 stop:  forward = return = customer's distance, so realMiles = 2 × forward.
-    //            Calibration's multiplier overrides this once 10+ trips are logged.
-    //   2+ stops: realMiles = forward + DEFAULT_RETURN_DISTANCE_MILES. The forward route
-    //             grows with stops (Spark already covers all of them); return stays
-    //             roughly constant. Calibration of R for multi-stop is a future feature.
+    // v3.18/v3.19: two-branch round-trip model. Spark counts the pickup as stop #1, so
+    // raw `stops` is one MORE than the actual delivery-drop-off count. The branching
+    // here uses dropOffs (= stops - 1) so a "2 stops" offer (1 drop-off) takes the
+    // symmetric path and a "3+ stops" offer takes the fixed-return path.
+    //
+    //   1 drop-off:  forward = return = customer's distance, realMiles = 2 × forward.
+    //                Calibration's multiplier overrides this once 10+ trips are logged.
+    //   2+ drop-offs: realMiles = forward + DEFAULT_RETURN_DISTANCE_MILES. The forward
+    //                 route grows with drop-offs (Spark covers all of them); return
+    //                 stays roughly constant since it's bounded by Spark's service area.
     val miles = when {
         !roundTrip -> sparkMiles
-        stops <= 1 -> {
+        dropOffs <= 1 -> {
             val multiplier = if (calibration.hasData) calibration.milesMultiplier else 2.0
             sparkMiles * multiplier
         }

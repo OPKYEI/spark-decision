@@ -67,7 +67,7 @@ fun StartTripDialog(
                     )
                     Text(
                         "${"%.1f".format(pending.miles)} mi · ${pending.minutes} min · " +
-                            "${if (pending.stops == 1) "1 stop" else "${pending.stops} stops"}" +
+                            com.sparkdecision.app.ui.Format.dropOffsFromStops(pending.stops) +
                             if (pending.orderType.isNotBlank()) " · ${pending.orderType}" else "",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,

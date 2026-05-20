@@ -322,7 +322,8 @@ private fun CapturedOfferRow(
                 val routeBits = listOfNotNull(
                     "${"%.1f".format(offer.sparkMiles)} mi",
                     "${offer.sparkMinutes} min",
-                    if (offer.stops == 1) "1 stop" else "${offer.stops} stops",
+                    // v3.19: drop-offs (= Spark's stops - 1; pickup excluded).
+                    Format.dropOffsFromStops(offer.stops),
                     offer.orderType.takeIf { it.isNotBlank() },
                     "${Format.money(offer.payPerMile)}/mi",
                     "${Format.rate(offer.payPerHour)}",

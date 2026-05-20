@@ -72,7 +72,14 @@ object OfferNotifier {
         val routeText = listOfNotNull(
             offer.miles?.let { "%.1f mi".format(it) },
             offer.minutes?.let { "$it min" },
-            offer.stops?.let { if (it == 1) "1 stop" else "$it stops" },
+            // v3.19: display drop-offs, not Spark's raw "stops" count. Spark includes
+            // the Walmart pickup as stop #1 so its number is one higher than the actual
+            // delivery count, which confused users comparing our notification text to
+            // Spark's UI.
+            offer.stops?.let {
+                val drops = (it - 1).coerceAtLeast(1)
+                if (drops == 1) "1 drop-off" else "$drops drop-offs"
+            },
             offer.orderType?.takeIf { it.isNotBlank() },
         ).joinToString(" · ")
 
@@ -168,7 +175,8 @@ object OfferNotifier {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 
-        val stopsText = if (capture.stops == 1) "1 stop" else "${capture.stops} stops"
+        val drops = (capture.stops - 1).coerceAtLeast(1)
+        val stopsText = if (drops == 1) "1 drop-off" else "$drops drop-offs"
         val notif: Notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_notify)
             .setColor(Color.parseColor("#0B6A3A"))

@@ -86,6 +86,7 @@ fun TripsScreen(
 
     var showEndDialog by remember { mutableStateOf(false) }
     var showAddDialog by remember { mutableStateOf(false) }
+    var showClearAllDialog by remember { mutableStateOf(false) }
     var period by remember { mutableStateOf(StatsPeriod.Day) }
     val moneySplit by viewModel.moneySplitFor(period).collectAsStateWithLifecycle()
 
@@ -188,6 +189,22 @@ fun TripsScreen(
                     modifier = Modifier.fillMaxWidth().height(48.dp),
                     shape = RoundedCornerShape(14.dp),
                 ) { Text("Import trips from backup CSV") }
+                // v3.19: destructive wipe. Behind a confirm dialog so a stray tap doesn't
+                // nuke months of data. Backup CSVs in Downloads/ are untouched so this is
+                // recoverable via Import if the user changes their mind.
+                OutlinedButton(
+                    onClick = { showClearAllDialog = true },
+                    enabled = trips.isNotEmpty(),
+                    modifier = Modifier.fillMaxWidth().height(48.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        contentColor = MaterialTheme.colorScheme.error,
+                    ),
+                ) {
+                    Icon(Icons.Outlined.DeleteOutline, null)
+                    Spacer(Modifier.size(6.dp))
+                    Text("Clear all trips")
+                }
                 Text(
                     "Tip: every saved trip auto-backs up to your phone's Downloads folder as " +
                         "spark-decision-trips-<date>.csv. Pick that file here after a reinstall " +
@@ -217,6 +234,36 @@ fun TripsScreen(
         }
 
         item { Spacer(Modifier.height(40.dp)) }
+    }
+
+    if (showClearAllDialog) {
+        AlertDialog(
+            onDismissRequest = { showClearAllDialog = false },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.clearAllTrips()
+                        showClearAllDialog = false
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError,
+                    ),
+                ) { Text("Delete all") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showClearAllDialog = false }) { Text("Cancel") }
+            },
+            title = { Text("Clear all trips?") },
+            text = {
+                Text(
+                    "This will permanently remove ${trips.size} trip${if (trips.size == 1) "" else "s"} " +
+                        "from the database. Captures are not affected. Backup CSVs already in your " +
+                        "Downloads folder stay there — you can re-import them later if you change " +
+                        "your mind. Calibration will retrain from any new trips you log going forward.",
+                )
+            },
+        )
     }
 
     if (showEndDialog && active != null) {
@@ -500,7 +547,8 @@ private fun TripRow(trip: Trip, onDelete: () -> Unit) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Text(
-                "Spark showed: ${"%.1f".format(trip.shownMiles)} mi / ${trip.shownMinutes} min · ${trip.stops} stops",
+                "Spark showed: ${"%.1f".format(trip.shownMiles)} mi / ${trip.shownMinutes} min · " +
+                    Format.dropOffsFromStops(trip.stops),
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -521,20 +569,29 @@ private fun EndTripDialog(
     odoStart: Double?,
     initialGasPrice: Double,
     onDismiss: () -> Unit,
-    onConfirm: (odoEnd: Double?, gasPrice: Double, worthIt: Boolean, notes: String) -> Unit,
+    onConfirm: (odoEnd: Double, gasPrice: Double, worthIt: Boolean, notes: String) -> Unit,
 ) {
     var odoEnd by remember { mutableStateOf("") }
     var gasPrice by remember { mutableStateOf("%.2f".format(initialGasPrice)) }
     var worth by remember { mutableStateOf(true) }
     var notes by remember { mutableStateOf("") }
+    var odoError by remember { mutableStateOf<String?>(null) }
 
     val elapsedMin = ((System.currentTimeMillis() - startTs) / 60000L).toInt()
 
     AlertDialog(
         onDismissRequest = onDismiss,
         confirmButton = {
+            // v3.19: end odometer required for ALL end-trip paths so calibration trains on
+            // complete data. Validate inline before invoking onConfirm with a non-null Double.
             Button(onClick = {
-                onConfirm(odoEnd.toDoubleOrNull(), gasPrice.toDoubleOrNull() ?: initialGasPrice, worth, notes)
+                val v = odoEnd.toDoubleOrNull()
+                when {
+                    v == null -> odoError = "Ending odometer is required."
+                    odoStart != null && v < odoStart ->
+                        odoError = "End can't be less than start (${"%.1f".format(odoStart)})."
+                    else -> onConfirm(v, gasPrice.toDoubleOrNull() ?: initialGasPrice, worth, notes)
+                }
             }) { Text("Save") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
@@ -544,10 +601,17 @@ private fun EndTripDialog(
                 Text("$elapsedMin actual minutes", style = MaterialTheme.typography.titleMedium)
                 LabeledNumberField(
                     label = if (odoStart != null) "Odometer end (start was ${"%.1f".format(odoStart)})"
-                            else "Odometer end (optional)",
+                            else "Odometer end (required)",
                     value = odoEnd,
-                    onValueChange = { odoEnd = it },
+                    onValueChange = { odoEnd = it; odoError = null },
                 )
+                odoError?.let {
+                    Text(
+                        it,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
                 LabeledNumberField(
                     label = "Gas price ($/gal)",
                     value = gasPrice,

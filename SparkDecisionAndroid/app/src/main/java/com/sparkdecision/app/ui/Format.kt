@@ -9,6 +9,15 @@ object Format {
     fun minutes(x: Int): String = "$x min"
     fun stops(x: Int): String = if (x == 1) "1 stop" else "$x stops"
 
+    /**
+     * v3.19: pretty-print actual drop-offs from Spark's raw `stops` count. Spark counts
+     * the Walmart pickup as stop #1, so a "2 stops" offer = 1 drop-off, "9 stops" = 8.
+     */
+    fun dropOffsFromStops(stops: Int): String {
+        val drops = (stops - 1).coerceAtLeast(1)
+        return if (drops == 1) "1 drop-off" else "$drops drop-offs"
+    }
+
     private val shortTimeFormat by lazy {
         java.text.SimpleDateFormat("h:mm a", Locale.US)
     }

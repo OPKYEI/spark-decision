@@ -308,8 +308,15 @@ class SparkAccessibilityService : AccessibilityService() {
         /** Within this window, repeat sightings of the same offer signature are suppressed. */
         private const val DEDUP_TTL_MS = 10_000L
 
-        /** v3.12: only consider post-accept-screen text-walking if a capture was within this window. */
-        private const val ACCEPT_DETECT_GATE_MS = 60_000L
+        /**
+         * v3.12 / v3.19: only consider post-accept-screen text-walking if a capture was
+         * within this window. Originally 60s — too short when the user took a minute to
+         * decide and the verdict notification (also 60s) had already auto-dismissed.
+         * Result: no trip-start reminder fired when they eventually accepted in Spark.
+         * Bumped to 5 minutes to match ACCEPT_DETECT_LOOKBACK_MS; the gate's purpose is
+         * CPU-savings against idle screens, not correctness, so 5 min is safely cheap.
+         */
+        private const val ACCEPT_DETECT_GATE_MS = 5L * 60_000L
 
         /** v3.12: only flag captures from the last 5 min as auto-accepted (epoch-based). */
         private const val ACCEPT_DETECT_LOOKBACK_MS = 5L * 60_000L

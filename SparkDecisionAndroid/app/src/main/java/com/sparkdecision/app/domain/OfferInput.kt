@@ -14,7 +14,14 @@ data class OfferInput(
     val shopping: Boolean = false,
     val apartment: Boolean = false,
     val roundTrip: Boolean = true,
-)
+) {
+    /**
+     * v3.19: Spark counts the Walmart pickup as stop #1 — so its "9 stops" really means
+     * 8 actual delivery drop-offs. All math + UI should use drop-offs, not raw stops.
+     * Floored at 1 to defend against parser misses where stops < 2.
+     */
+    val dropOffs: Int get() = (stops - 1).coerceAtLeast(1)
+}
 // Note: `heavy` and `badWeather` were dropped in v3.2. The accessibility auto-capture path
 // hardcoded both to false (no way to detect them from the offer card) and the manual-entry
 // toggles in Single mode were rarely used. Removing them simplifies the input surface

@@ -26,8 +26,14 @@ data class ActiveTrip(
     /** Drop-off arrival times, in order. Length grows as the user taps each drop-off button. */
     val dropOffMillis: List<Long> = emptyList(),
 ) {
+    /**
+     * v3.19: actual delivery drop-off count. Spark's `stops` value includes the Walmart
+     * pickup as stop #1, so a "2 stops" offer has 1 drop-off and "9 stops" has 8. All
+     * banner UI / sub-phase logic should iterate over this, NOT raw stops.
+     */
+    val totalDropOffs: Int get() = (stops - 1).coerceAtLeast(1)
     val nextDropOffIndex: Int get() = dropOffMillis.size
-    val allDropOffsDone: Boolean get() = dropOffMillis.size >= stops
+    val allDropOffsDone: Boolean get() = dropOffMillis.size >= totalDropOffs
 }
 
 class ActiveTripStore private constructor(context: Context) {

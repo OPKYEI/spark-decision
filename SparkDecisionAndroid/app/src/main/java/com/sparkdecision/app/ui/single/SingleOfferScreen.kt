@@ -140,7 +140,7 @@ fun SingleOfferScreen(
                     fontWeight = FontWeight.Bold,
                 )
                 Text(
-                    "${"%.1f".format(input.sparkMiles)} mi · ${input.sparkMinutes} min · ${Format.stops(input.stops)}  →  " +
+                    "${"%.1f".format(input.sparkMiles)} mi · ${input.sparkMinutes} min · ${Format.dropOffsFromStops(input.stops)}  →  " +
                         "real ${"%.1f".format(metrics.realMiles)} mi · ${metrics.totalMinutes} min",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -214,7 +214,7 @@ fun SingleOfferScreen(
                 Text("Offer details", style = MaterialTheme.typography.titleMedium)
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     LabeledNumberField("Pay ($)", pay, { pay = it }, Modifier.weight(1f))
-                    LabeledNumberField("Stops", stops, { stops = it }, Modifier.weight(1f), decimal = false)
+                    LabeledNumberField("Stops (Spark's count)", stops, { stops = it }, Modifier.weight(1f), decimal = false)
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     LabeledNumberField("Spark miles", sparkMiles, { sparkMiles = it }, Modifier.weight(1f))

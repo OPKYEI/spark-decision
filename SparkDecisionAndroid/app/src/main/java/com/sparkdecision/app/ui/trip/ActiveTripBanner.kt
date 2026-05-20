@@ -164,7 +164,7 @@ private fun ActiveTripSheetContent(
         )
         Text(
             "${"%.1f".format(trip.shownMiles)} mi quoted · ${trip.shownMinutes} min · " +
-                "${if (trip.stops == 1) "1 stop" else "${trip.stops} stops"}" +
+                "${if (trip.totalDropOffs == 1) "1 drop-off" else "${trip.totalDropOffs} drop-offs"}" +
                 if (trip.orderType.isNotBlank()) " · ${trip.orderType}" else "",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -205,7 +205,7 @@ private fun ActiveTripSheetContent(
         )
         trip.dropOffMillis.forEachIndexed { idx, t ->
             PhaseRow(
-                "Drop-off ${idx + 1} of ${trip.stops}",
+                "Drop-off ${idx + 1} of ${trip.totalDropOffs}",
                 true,
                 Format.shortTime(t),
                 onClick = { editingPhase = EditablePhase.DropOff(idx) },
@@ -267,7 +267,7 @@ private fun ActiveTripSheetContent(
                     modifier = Modifier.fillMaxWidth().height(52.dp),
                     shape = RoundedCornerShape(14.dp),
                 ) {
-                    Text("Arrived at drop-off ${trip.nextDropOffIndex + 1} of ${trip.stops}")
+                    Text("Arrived at drop-off ${trip.nextDropOffIndex + 1} of ${trip.totalDropOffs}")
                 }
 
                 Phase.HEADING_HOME -> Button(
@@ -400,7 +400,7 @@ private enum class Phase(private val pre: String) {
     fun label(trip: ActiveTrip): String = when (this) {
         PRE_STORE -> pre
         AT_STORE -> pre
-        EN_ROUTE_TO_DROPOFF -> "Drive to drop-off ${trip.nextDropOffIndex + 1}/${trip.stops}"
+        EN_ROUTE_TO_DROPOFF -> "Drive to drop-off ${trip.nextDropOffIndex + 1}/${trip.totalDropOffs}"
         HEADING_HOME -> pre
     }
 }

@@ -56,10 +56,12 @@ fun scoreSingle(input: OfferInput, metrics: OfferMetrics): ScoreResult {
         else -> { score += 3; notes += "Excellent hourly pay before expenses." }
     }
 
-    if (input.stops > 2) {
-        val extra = input.stops - 2
+    // v3.19: penalty triggers when drop-offs > 2, NOT raw stops > 2. Spark counts the
+    // Walmart pickup as stop #1, so the old condition fired one stop too early.
+    if (input.dropOffs > 2) {
+        val extra = input.dropOffs - 2
         score -= extra
-        notes += "$extra extra stop${if (extra == 1) "" else "s"} beyond 2 — adds time and risk."
+        notes += "$extra extra drop-off${if (extra == 1) "" else "s"} beyond 2 — adds time and risk."
     }
     if (input.shopping) { score -= 1; notes += "Shopping orders can take longer than the displayed minutes." }
     if (input.apartment) { score -= 1; notes += "Apartment/stairs/confusing drop-off risk." }
@@ -129,10 +131,11 @@ fun scoreBatch(input: OfferInput, metrics: OfferMetrics): ScoreResult {
 
     if (input.shopping) { score -= 1; notes += "Shopping order." }
     if (input.apartment) { score -= 1; notes += "Apartment / confusing drop-off." }
-    if (input.stops > 2) {
-        val extra = input.stops - 2
+    // v3.19: drop-offs basis (see scoreSingle's matching block for rationale).
+    if (input.dropOffs > 2) {
+        val extra = input.dropOffs - 2
         score -= extra
-        notes += "$extra extra stop${if (extra == 1) "" else "s"} beyond 2."
+        notes += "$extra extra drop-off${if (extra == 1) "" else "s"} beyond 2."
     }
 
     if (metrics.totalMinutes > 45 && pph < 30) {
