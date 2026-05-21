@@ -270,11 +270,22 @@ private fun ActiveTripSheetContent(
                     Text("Arrived at drop-off ${trip.nextDropOffIndex + 1} of ${trip.totalDropOffs}")
                 }
 
-                Phase.HEADING_HOME -> Button(
-                    onClick = { showEndPrompt = true },
-                    modifier = Modifier.fillMaxWidth().height(52.dp),
-                    shape = RoundedCornerShape(14.dp),
-                ) { Text("End trip (back at start)") }
+                Phase.HEADING_HOME -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    // v3.20: recovery path for when Spark's offer card under-reported stops
+                    // (or our parser missed one). Without this, a misparsed 2-stop offer that
+                    // turns out to have 3 actual drop-offs forces an early End-trip after
+                    // drop-off 1; user loses the rest of the route's sub-phase timestamps.
+                    OutlinedButton(
+                        onClick = { store.addUnexpectedDropOff() },
+                        modifier = Modifier.fillMaxWidth().height(44.dp),
+                        shape = RoundedCornerShape(14.dp),
+                    ) { Text("There's another drop-off") }
+                    Button(
+                        onClick = { showEndPrompt = true },
+                        modifier = Modifier.fillMaxWidth().height(52.dp),
+                        shape = RoundedCornerShape(14.dp),
+                    ) { Text("End trip (back at start)") }
+                }
             }
 
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

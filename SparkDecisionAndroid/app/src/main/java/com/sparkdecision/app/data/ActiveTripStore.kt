@@ -124,6 +124,20 @@ class ActiveTripStore private constructor(context: Context) {
         _state.value = updated
     }
 
+    /**
+     * v3.20: recovery for when Spark's offer card said N stops but the actual route had more
+     * drop-offs than that. Bumps `stops` by 1, which (via totalDropOffs = stops - 1) opens one
+     * more drop-off button in the banner so the user can keep going instead of being forced
+     * to End-trip early. Persists so the saved Trip row reflects the corrected count for
+     * calibration. Idempotent in the trivial sense — multiple taps just add multiple slots.
+     */
+    fun addUnexpectedDropOff() {
+        val current = _state.value ?: return
+        val updated = current.copy(stops = current.stops + 1)
+        prefs.edit { putInt(KEY_STOPS, updated.stops) }
+        _state.value = updated
+    }
+
     fun clear() {
         prefs.edit { clear() }
         _state.value = null

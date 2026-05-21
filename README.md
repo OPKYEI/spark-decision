@@ -4,19 +4,15 @@ An Android helper app for Walmart Spark Drivers. Reads each offer card as it app
 
 ## Recommended build
 
-**v3.19 (`android-v3.19-dropoffs-and-clear-trips`) is the current latest build.**
+**v3.20 (`android-v3.20-extra-dropoff-recovery`) is the current latest build.**
 
-Refinements on top of v3.18's two-branch round-trip math:
-- **Drop-off semantics fix** — Spark counts the Walmart pickup as stop #1, so its "9 stops" is really 8 drop-offs. All math (round-trip return, "more than 2 stops" penalty) and UI labels now use drop-offs (= Spark's count − 1).
-- **Auto-detect gate extended to 5 min** — the post-accept-screen detector kept the trip-start reminder from firing if you took longer than 60 seconds to accept (the old gate window). Now matches the 5-min capture lookback so a thoughtful decision still triggers the reminder.
-- **Required end odometer** — both end-trip paths (banner + Trips-tab dialog) now refuse to save without a valid ending odometer reading. Keeps calibration training on complete trips only.
-- **Clear all trips button** — destructive wipe in the Trips tab (behind a confirm dialog) for retraining calibration from a clean slate. Backup CSVs in Downloads/ are untouched and can be re-imported.
+A one-button recovery on top of v3.19: when the banner reaches the End-trip prompt but the route turned out to have more drop-offs than Spark's card reported (parser miss or curbside semantics quirk), tap **"There's another drop-off"** to extend the trip rather than ending early. Increments the stored `stops` so the saved Trip row reflects the actual physical count for calibration.
 
-**Fall-back stable**: `android-v3.18-two-branch-return` — same math, no drop-off relabeling.
+**Fall-back stable**: `android-v3.19-dropoffs-and-clear-trips`.
 
-Latest APK: <https://github.com/OPKYEI/spark-decision/releases/tag/android-v3.19-dropoffs-and-clear-trips>
+Latest APK: <https://github.com/OPKYEI/spark-decision/releases/tag/android-v3.20-extra-dropoff-recovery>
 
-## What's also in v3.19
+## What's also in v3.20
 
 - Single-offer manual calculator with **screenshot import** (OCRs a Spark offer screenshot and pre-fills the form).
 - Batch ranking screen for comparing multiple offers.
@@ -29,7 +25,8 @@ Latest APK: <https://github.com/OPKYEI/spark-decision/releases/tag/android-v3.19
 
 | Tag | Status | Notes |
 |---|---|---|
-| `android-v3.19-dropoffs-and-clear-trips` | **Current latest** | Drop-off semantics (Spark's stops − 1) wired through math + UI + notifications. Auto-detect gate extended 60s→5min so the trip-start reminder fires even after a thoughtful decision. Required end odometer on all end-trip paths. "Clear all trips" button in the Trips tab for calibration-from-scratch. |
+| `android-v3.20-extra-dropoff-recovery` | **Current latest** | "There's another drop-off" recovery button in the HEADING_HOME phase — when Spark's stops count under-reported the actual route, tap to extend the trip rather than End-trip early. Stored `stops` is incremented so the trip row + calibration see the corrected count. |
+| `android-v3.19-dropoffs-and-clear-trips` | Stable predecessor | Drop-off semantics (Spark's stops − 1) wired through math + UI + notifications. Auto-detect gate extended 60s→5min so the trip-start reminder fires even after a thoughtful decision. Required end odometer on all end-trip paths. "Clear all trips" button in the Trips tab for calibration-from-scratch. |
 | `android-v3.18-two-branch-return` | Stable predecessor | Two-branch round-trip model: 1-stop offers use the symmetric 2× multiplier (calibration overrides), 2+ stops use `sparkMiles + 10 mi` fixed return. Replaces v3.17's multiplier-on-everything curve which over-counted miles for multi-stop runs. |
 | `android-v3.17-stops-aware-and-trip-reminder` | Stable predecessor | Stops-aware multiplier (single curve) + auto post-accept-screen detector posts a Start-Trip reminder when no active trip is running. |
 | `android-v3.16-auto-backup-and-import` | Stable predecessor | CSV auto-backup to Downloads/ on every trip save + Import-from-CSV restore. Trips survive uninstall. |
