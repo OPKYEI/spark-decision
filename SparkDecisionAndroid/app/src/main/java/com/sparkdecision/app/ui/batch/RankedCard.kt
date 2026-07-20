@@ -60,6 +60,7 @@ fun RankedCard(
     validity: OfferValidity,
     ocrStatus: OcrStatus,
     allocation: Allocation,
+    maxDropOffs: Int = 12,
     onChange: (OfferEntry) -> Unit,
     onToggleEdit: () -> Unit,
     onStartTrip: () -> Unit,
@@ -180,7 +181,7 @@ fun RankedCard(
                 AllocationBlock(allocation = allocation)
             }
 
-            WarningChips(buildWarningChips(input, metrics, validity, score, isBest, ocrStatus))
+            WarningChips(buildWarningChips(input, metrics, validity, score, isBest, ocrStatus, maxDropOffs))
 
             // Quick-adjust chips — only when valid, since adjusting an invalid offer would still
             // leave it unrankable. Compact toggles update the entry in place.
@@ -364,6 +365,7 @@ private fun buildWarningChips(
     score: ScoreResult,
     isBest: Boolean,
     ocrStatus: OcrStatus,
+    maxDropOffs: Int = 12,
 ): List<String> {
     if (!validity.isValid) {
         // OCR-failure chips first, then any user-flagged conditions.
@@ -393,6 +395,10 @@ private fun buildWarningChips(
         // User flags
         if (input.shopping) add("Shopping")
         if (input.apartment) add("Apartment")
+
+        // Fatigue warning: informational only, no score change.
+        val dropOffs = (input.stops - 1).coerceAtLeast(1)
+        if (maxDropOffs > 0 && dropOffs > maxDropOffs) add("Too many drop-offs")
     }.take(6) // Cap so cards stay clean.
 }
 

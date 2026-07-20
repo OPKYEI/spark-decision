@@ -4,6 +4,10 @@
     <!-- Heads-up notifications on Android 13+ require runtime permission. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
+    <!-- v4: persistent foreground service for active trip tracking. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+
     <application
         android:allowBackup="true"
         android:label="@string/app_name"
@@ -31,16 +35,6 @@
             </intent-filter>
         </activity>
 
-        <!--
-          v3.1 baseline: NotificationActionReceiver and SparkNotificationListenerService
-          intentionally NOT registered. They existed in v4.x for the "Got it" action and the
-          background nudge feature. After v4.9 caused observed harm to the official Spark
-          app (extended connectivity issues requiring a Spark reinstall, traced to
-          unscoped "accept" click injection from maybeAutoAccept and over-permissive
-          notification observation), v3.1 returns to v3.0's read-only model: parse, score,
-          notify. Nothing else.
-        -->
-
         <service
             android:name=".service.SparkAccessibilityService"
             android:label="@string/app_name"
@@ -53,6 +47,24 @@
                 android:name="android.accessibilityservice"
                 android:resource="@xml/accessibility_service_config" />
         </service>
+
+        <!-- v4: persistent foreground service for active trip notification with phase buttons. -->
+        <service
+            android:name=".service.ActiveTripForegroundService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+
+        <!-- v4: receives phase-change actions from the active-trip persistent notification. -->
+        <receiver
+            android:name=".service.NotificationActionReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.sparkdecision.app.action.DISMISS_OFFER" />
+                <action android:name="com.sparkdecision.app.action.TRIP_AT_STORE" />
+                <action android:name="com.sparkdecision.app.action.TRIP_LEFT_STORE" />
+                <action android:name="com.sparkdecision.app.action.TRIP_DROP_OFF" />
+            </intent-filter>
+        </receiver>
 
         <provider
             android:name="androidx.core.content.FileProvider"

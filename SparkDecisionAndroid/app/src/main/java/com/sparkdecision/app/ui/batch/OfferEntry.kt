@@ -29,8 +29,13 @@ data class OfferEntry(
         sparkMiles = sparkMiles.toDoubleOrNull() ?: 0.0,
         sparkMinutes = sparkMinutes.toIntOrNull() ?: 0,
         extraMinutes = extraMinutes.toIntOrNull() ?: 0,
-        orderType = orderType,
-        shopping = shopping,
+        // v4: shopping is derived from orderType. If the toggle is on but orderType is blank,
+        // synthesise "Shopping" so the type-aware time model fires correctly.
+        orderType = when {
+            orderType.isNotBlank() -> orderType
+            shopping -> "Shopping"
+            else -> ""
+        },
         apartment = apartment,
         roundTrip = roundTrip,
     )

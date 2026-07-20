@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <paths>
     <cache-path name="exports" path="exports/" />
+    <!-- v4 Section 0: node tree dumps for accessibility node inspection. -->
+    <external-files-path name="node_dumps" path="node_dumps/" />
 </paths>

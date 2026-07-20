@@ -8,6 +8,7 @@ import com.sparkdecision.app.data.ActiveTripStore
 import com.sparkdecision.app.data.AppDatabase
 import com.sparkdecision.app.data.TripBackup
 import com.sparkdecision.app.data.CalibrationStore
+import com.sparkdecision.app.service.ActiveTripForegroundService
 import com.sparkdecision.app.data.Insights
 import com.sparkdecision.app.data.InsightsCalculator
 import com.sparkdecision.app.data.MoneySplitStats
@@ -57,6 +58,7 @@ class TripsViewModel(app: Application) : AndroidViewModel(app) {
 
     fun startTrip(trip: ActiveTrip) {
         activeStore.start(trip)
+        ActiveTripForegroundService.start(getApplication())
     }
 
     /**
@@ -67,6 +69,7 @@ class TripsViewModel(app: Application) : AndroidViewModel(app) {
      */
     fun startTripAndMarkAccepted(trip: ActiveTrip, captureId: Long = 0L) {
         activeStore.start(trip)
+        ActiveTripForegroundService.start(getApplication())
         viewModelScope.launch(Dispatchers.IO) {
             val capturesDao = AppDatabase.get(getApplication()).capturedOfferDao()
             if (captureId > 0L) {
@@ -107,6 +110,7 @@ class TripsViewModel(app: Application) : AndroidViewModel(app) {
 
     fun cancelActive() {
         activeStore.clear()
+        ActiveTripForegroundService.stop(getApplication())
     }
 
     /**

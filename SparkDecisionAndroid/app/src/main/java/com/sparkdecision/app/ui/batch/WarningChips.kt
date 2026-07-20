@@ -51,6 +51,7 @@ private val GOOD = setOf("Best value", "Good \$/mile")
 private val WARN = setOf(
     "Needs OCR review", "Missing miles", "Missing minutes",
     "Low \$/mile", "Low profit", "High miles", "Long route",
+    "Too many drop-offs",
 )
 
 private fun typeOf(label: String): WarningChip = when (label) {

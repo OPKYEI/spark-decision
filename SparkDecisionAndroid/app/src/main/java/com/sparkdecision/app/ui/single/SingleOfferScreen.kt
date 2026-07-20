@@ -94,7 +94,6 @@ fun SingleOfferScreen(
         sparkMinutes = sparkMinutes.toIntOrNull() ?: 0,
         extraMinutes = extraMinutes.toIntOrNull() ?: 0,
         orderType = if (shopping) "Shopping" else "",
-        shopping = shopping,
         apartment = apartment,
         roundTrip = roundTrip,
     )

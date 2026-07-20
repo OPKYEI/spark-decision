@@ -193,6 +193,7 @@ fun BatchScreen(
                                 validity = r.validity,
                                 ocrStatus = r.ocrStatus,
                                 allocation = r.allocation,
+                                maxDropOffs = settings.maxDropOffs,
                                 onChange = { newEntry -> viewModel.update(r.entry.id) { newEntry } },
                                 onToggleEdit = { viewModel.toggleExpanded(r.entry.id) },
                                 onStartTrip = {

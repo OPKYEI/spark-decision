@@ -5,6 +5,9 @@ import android.content.Intent
 import android.net.Uri
 import androidx.core.content.FileProvider
 import com.sparkdecision.app.data.Trip
+import com.sparkdecision.app.domain.OfferInput
+import com.sparkdecision.app.domain.Settings
+import com.sparkdecision.app.domain.metrics
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -25,20 +28,22 @@ object CsvExporter {
         "estimated_real_miles",
         "actual_miles",
         "actual_minutes",
+        // v4: realistic estimated minutes including return leg; replaces the distorted
+        // spark_minutes-based pay_per_hour that was poisoning analysis of batch routes.
+        "estimated_minutes",
+        "return_miles",
+        "return_source",
         "gas_price_per_gallon",
         "gas_cost",
         "cash_after_gas",
         "profit_after_vehicle_cost",
+        // v4: the real master metric — profit after vehicle cost divided by estimated real hours.
+        "profit_per_hour",
         "decision_score",
         "worth_it",
         "notes",
     )
 
-    /**
-     * Build and share a CSV. Gas cost / cash-after-gas / profit-after-vehicle-cost are computed
-     * at export time using the user's *current* settings, since we don't snapshot those values
-     * per trip — that way the export always reflects today's assumptions.
-     */
     fun writeAndShare(
         context: Context,
         trips: List<Trip>,
@@ -46,7 +51,12 @@ object CsvExporter {
         mpg: Double,
         vehicleCostPerMile: Double,
     ): Intent {
-        val csv = buildCsv(trips, gasPricePerGallon, mpg, vehicleCostPerMile)
+        val settings = Settings.DEFAULT.copy(
+            gasPricePerGallon = gasPricePerGallon,
+            mpg = mpg,
+            vehicleCostPerMile = vehicleCostPerMile,
+        )
+        val csv = buildCsv(trips, settings)
         val dir = File(context.cacheDir, "exports").apply { mkdirs() }
         val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
         val file = File(dir, "spark_trips_$stamp.csv").apply { writeText(csv) }
@@ -64,24 +74,32 @@ object CsvExporter {
         }
     }
 
-    private fun buildCsv(
-        trips: List<Trip>,
-        gasPricePerGallon: Double,
-        mpg: Double,
-        vehicleCostPerMile: Double,
-    ): String {
+    private fun buildCsv(trips: List<Trip>, settings: Settings): String {
         val date = SimpleDateFormat("yyyy-MM-dd", Locale.US)
         val time = SimpleDateFormat("HH:mm:ss", Locale.US)
         val sb = StringBuilder()
         sb.append(HEADERS.joinToString(",")).append('\n')
         for (t in trips) {
-            val realMiles = t.shownMiles * 2.0  // round-trip default; matches default UI mode
+            // Reconstruct OfferInput from trip data so we can compute v4 metrics at export time.
+            val input = OfferInput(
+                pay = t.pay,
+                stops = t.stops,
+                sparkMiles = t.shownMiles,
+                sparkMinutes = t.shownMinutes,
+                extraMinutes = 0,
+                orderType = t.orderType,
+                apartment = false,
+                roundTrip = true,
+            )
+            val m = input.metrics(settings)
+
             val actualMiles = t.actualMiles
-            // Use actual miles if logged, otherwise estimated real miles, for cost calculations.
-            val milesForCost = actualMiles ?: realMiles
-            val gasCost = milesForCost * (gasPricePerGallon / mpg)
+            val milesForCost = actualMiles ?: m.realMiles
+            val gasCost = milesForCost * (settings.gasPricePerGallon / settings.mpg)
             val cashAfterGas = t.pay - gasCost
-            val profit = actualMiles?.let { t.pay - it * vehicleCostPerMile }
+            val profit = actualMiles?.let { t.pay - it * settings.vehicleCostPerMile }
+            val profitPerHour = if (t.actualMinutes > 0 && profit != null)
+                profit / (t.actualMinutes / 60.0) else m.profitPerHour
 
             sb.append(
                 listOf(
@@ -94,13 +112,17 @@ object CsvExporter {
                     t.shownMinutes.toString(),
                     t.stops.toString(),
                     t.orderType,
-                    "%.2f".format(realMiles),
+                    "%.2f".format(m.realMiles),
                     actualMiles?.let { "%.2f".format(it) }.orEmpty(),
                     t.actualMinutes.toString(),
+                    m.estimatedMinutes.toString(),
+                    "%.1f".format(m.returnMiles),
+                    m.returnSource,
                     "%.2f".format(t.gasPricePerGallon),
                     "%.2f".format(gasCost),
                     "%.2f".format(cashAfterGas),
                     profit?.let { "%.2f".format(it) }.orEmpty(),
+                    "%.2f".format(profitPerHour),
                     t.decisionScore.toString(),
                     if (t.worthIt) "yes" else "no",
                     t.notes,

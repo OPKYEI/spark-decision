@@ -1,13 +1,22 @@
 package com.sparkdecision.app.ui.settings
 
+import android.content.Intent
+import android.provider.Settings as AndroidSettings
+import android.widget.Toast
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import android.content.Intent
-import android.provider.Settings as AndroidSettings
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -16,12 +25,14 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -31,28 +42,22 @@ import com.sparkdecision.app.data.CalibrationStore
 import com.sparkdecision.app.data.SettingsStore
 import com.sparkdecision.app.domain.Settings
 import com.sparkdecision.app.service.LogCapture
+import com.sparkdecision.app.service.SparkAccessibilityService
 import com.sparkdecision.app.ui.Format
 import com.sparkdecision.app.ui.components.LabeledNumberField
 import com.sparkdecision.app.ui.components.ToggleRow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.width
+import java.io.File
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun SettingsScreen(contentPadding: PaddingValues) {
     val ctx = LocalContext.current
     val store = remember { SettingsStore.get(ctx) }
     val settings by store.state.collectAsStateWithLifecycle()
 
-    // Initialize the editable text fields once from saved settings, then commit on every keystroke.
-    // We use Format.number to round-trim trailing-zero float garbage from prefs (0.7250000... → 0.725).
     var gas by remember(settings.gasPricePerGallon) {
         mutableStateOf(Format.number(settings.gasPricePerGallon, 2))
     }
@@ -68,10 +73,51 @@ fun SettingsScreen(contentPadding: PaddingValues) {
     var taxPctText by remember(settings.taxReservePercent) {
         mutableStateOf(Format.number(settings.taxReservePercent * 100, 1))
     }
+
+    // v4 scoring thresholds
+    var acceptPph by remember(settings.acceptProfitPerHour) {
+        mutableStateOf(Format.number(settings.acceptProfitPerHour, 2))
+    }
+    var maybePph by remember(settings.maybeProfitPerHour) {
+        mutableStateOf(Format.number(settings.maybeProfitPerHour, 2))
+    }
+    var minProfit by remember(settings.minAbsoluteProfitAccept) {
+        mutableStateOf(Format.number(settings.minAbsoluteProfitAccept, 2))
+    }
+    var maxPenalty by remember(settings.maxStopPenalty) {
+        mutableStateOf(settings.maxStopPenalty.toString())
+    }
+    var maxDrops by remember(settings.maxDropOffs) {
+        mutableStateOf(settings.maxDropOffs.toString())
+    }
+
+    // v4 return distance
+    var storeLat by remember(settings.storeLatitude) {
+        mutableStateOf(Format.number(settings.storeLatitude, 4))
+    }
+    var storeLon by remember(settings.storeLongitude) {
+        mutableStateOf(Format.number(settings.storeLongitude, 4))
+    }
+    var roadFactor by remember(settings.ruralRoadFactor) {
+        mutableStateOf(Format.number(settings.ruralRoadFactor, 2))
+    }
+    var retBest by remember(settings.returnMilesBest) {
+        mutableStateOf(Format.number(settings.returnMilesBest, 1))
+    }
+    var retNormal by remember(settings.returnMilesNormal) {
+        mutableStateOf(Format.number(settings.returnMilesNormal, 1))
+    }
+    var retWorst by remember(settings.returnMilesWorst) {
+        mutableStateOf(Format.number(settings.returnMilesWorst, 1))
+    }
+
     val calibration by CalibrationStore.state.collectAsStateWithLifecycle()
 
     fun commit(transform: (Settings) -> Settings) = store.update(transform)
     var showRestoreDialog by remember { mutableStateOf(false) }
+
+    // v4 debug dump state
+    var dumpArmed by remember { mutableStateOf(false) }
 
     Column(
         modifier = Modifier
@@ -87,6 +133,7 @@ fun SettingsScreen(contentPadding: PaddingValues) {
             color = MaterialTheme.colorScheme.onBackground,
         )
 
+        // ── Cost assumptions ──────────────────────────────────────────────────────────────────
         Card(
             shape = RoundedCornerShape(20.dp),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -98,7 +145,6 @@ fun SettingsScreen(contentPadding: PaddingValues) {
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-
                 LabeledNumberField(
                     label = "Gas price ($/gal)",
                     value = gas,
@@ -129,14 +175,10 @@ fun SettingsScreen(contentPadding: PaddingValues) {
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                Text(
-                    "Used to estimate profit after fuel, maintenance, tires, repairs, and depreciation.",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
             }
         }
 
+        // ── Defaults for new offers ───────────────────────────────────────────────────────────
         Card(
             shape = RoundedCornerShape(20.dp),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -144,13 +186,18 @@ fun SettingsScreen(contentPadding: PaddingValues) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("Defaults for new offers", style = MaterialTheme.typography.titleMedium)
                 LabeledNumberField(
-                    label = "Default extra shopping minutes",
+                    label = "Default extra shopping minutes (manual entry only)",
                     value = extra,
                     decimal = false,
                     onValueChange = {
                         extra = it
                         it.toIntOrNull()?.let { v -> commit { s -> s.copy(defaultExtraShoppingMinutes = v) } }
                     },
+                )
+                Text(
+                    "Auto-capture path always uses 0 — Spark's card already includes shop/load time.",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 ToggleRow(
                     label = "Round-trip miles by default (Spark × 2)",
@@ -159,6 +206,156 @@ fun SettingsScreen(contentPadding: PaddingValues) {
             }
         }
 
+        // ── v4 Scoring thresholds ─────────────────────────────────────────────────────────────
+        Card(
+            shape = RoundedCornerShape(20.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        ) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("Scoring thresholds", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    "Tune these for your market. ACCEPT requires profit/hr ≥ accept floor AND profit ≥ min profit. MAYBE requires profit/hr ≥ maybe floor. All other offers are REJECT.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    LabeledNumberField(
+                        label = "ACCEPT profit/hr ($/hr)",
+                        value = acceptPph,
+                        modifier = Modifier.weight(1f),
+                        onValueChange = {
+                            acceptPph = it
+                            it.toDoubleOrNull()?.let { v -> commit { s -> s.copy(acceptProfitPerHour = v) } }
+                        },
+                    )
+                    LabeledNumberField(
+                        label = "MAYBE profit/hr ($/hr)",
+                        value = maybePph,
+                        modifier = Modifier.weight(1f),
+                        onValueChange = {
+                            maybePph = it
+                            it.toDoubleOrNull()?.let { v -> commit { s -> s.copy(maybeProfitPerHour = v) } }
+                        },
+                    )
+                }
+                LabeledNumberField(
+                    label = "Min absolute profit for ACCEPT ($)",
+                    value = minProfit,
+                    onValueChange = {
+                        minProfit = it
+                        it.toDoubleOrNull()?.let { v -> commit { s -> s.copy(minAbsoluteProfitAccept = v) } }
+                    },
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    LabeledNumberField(
+                        label = "Max stop penalty (pts)",
+                        value = maxPenalty,
+                        decimal = false,
+                        modifier = Modifier.weight(1f),
+                        onValueChange = {
+                            maxPenalty = it
+                            it.toIntOrNull()?.let { v -> commit { s -> s.copy(maxStopPenalty = v) } }
+                        },
+                    )
+                    LabeledNumberField(
+                        label = "Fatigue warn (drop-offs)",
+                        value = maxDrops,
+                        decimal = false,
+                        modifier = Modifier.weight(1f),
+                        onValueChange = {
+                            maxDrops = it
+                            it.toIntOrNull()?.let { v -> commit { s -> s.copy(maxDropOffs = v) } }
+                        },
+                    )
+                }
+                Text(
+                    "Fatigue warning is informational only — it adds a chip to the card but does not change the score.",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+
+        // ── v4 Return distance ────────────────────────────────────────────────────────────────
+        Card(
+            shape = RoundedCornerShape(20.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        ) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("Return distance", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    "Used to estimate the drive back to the store after all drop-offs. " +
+                        "Measured return distances (recorded from your odometer) override " +
+                        "all these defaults automatically.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text("Store location (for offline geocode)", style = MaterialTheme.typography.labelLarge)
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    LabeledNumberField(
+                        label = "Latitude",
+                        value = storeLat,
+                        modifier = Modifier.weight(1f),
+                        onValueChange = {
+                            storeLat = it
+                            it.toDoubleOrNull()?.let { v -> commit { s -> s.copy(storeLatitude = v) } }
+                        },
+                    )
+                    LabeledNumberField(
+                        label = "Longitude",
+                        value = storeLon,
+                        modifier = Modifier.weight(1f),
+                        onValueChange = {
+                            storeLon = it
+                            it.toDoubleOrNull()?.let { v -> commit { s -> s.copy(storeLongitude = v) } }
+                        },
+                    )
+                }
+                LabeledNumberField(
+                    label = "Road factor (straight-line → road distance multiplier)",
+                    value = roadFactor,
+                    onValueChange = {
+                        roadFactor = it
+                        it.toDoubleOrNull()?.let { v -> commit { s -> s.copy(ruralRoadFactor = v) } }
+                    },
+                )
+                Text(
+                    "Default scenario range (shown when no measured or geocoded value is available)",
+                    style = MaterialTheme.typography.labelLarge,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    LabeledNumberField(
+                        label = "Best (mi)",
+                        value = retBest,
+                        modifier = Modifier.weight(1f),
+                        onValueChange = {
+                            retBest = it
+                            it.toDoubleOrNull()?.let { v -> commit { s -> s.copy(returnMilesBest = v) } }
+                        },
+                    )
+                    LabeledNumberField(
+                        label = "Normal (mi)",
+                        value = retNormal,
+                        modifier = Modifier.weight(1f),
+                        onValueChange = {
+                            retNormal = it
+                            it.toDoubleOrNull()?.let { v -> commit { s -> s.copy(returnMilesNormal = v) } }
+                        },
+                    )
+                    LabeledNumberField(
+                        label = "Worst (mi)",
+                        value = retWorst,
+                        modifier = Modifier.weight(1f),
+                        onValueChange = {
+                            retWorst = it
+                            it.toDoubleOrNull()?.let { v -> commit { s -> s.copy(returnMilesWorst = v) } }
+                        },
+                    )
+                }
+            }
+        }
+
+        // ── Tax reserve ───────────────────────────────────────────────────────────────────────
         Card(
             shape = RoundedCornerShape(20.dp),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -190,7 +387,7 @@ fun SettingsScreen(contentPadding: PaddingValues) {
             }
         }
 
-        // Auto-capture (accessibility-driven offer scraper).
+        // ── Auto-capture ──────────────────────────────────────────────────────────────────────
         Card(
             shape = RoundedCornerShape(20.dp),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -215,11 +412,6 @@ fun SettingsScreen(contentPadding: PaddingValues) {
                     label = "Enable auto-capture",
                     on = settings.autoCaptureEnabled,
                 ) { commit { it.copy(autoCaptureEnabled = !it.autoCaptureEnabled) } }
-                // v3.9: "Vibration cues" and "watching PIP" toggles removed. The vibration
-                // setting was wired only to the v4.x live-verdict channel (removed in v3.1).
-                // The watching-PIP service is no longer registered. Their underlying
-                // SettingsStore keys remain for backward compatibility but the toggles are
-                // hidden so they don't suggest features that don't exist.
                 OutlinedButton(
                     onClick = {
                         val intent = Intent(AndroidSettings.ACTION_ACCESSIBILITY_SETTINGS).apply {
@@ -232,18 +424,7 @@ fun SettingsScreen(contentPadding: PaddingValues) {
             }
         }
 
-        // v3.9: "Background offer alerts" and "Auto-accept" cards removed entirely.
-        //  - Background alerts relied on the v4.x NotificationListenerService that the v3.1
-        //    revert un-registered. The accompanying auto-open-Spark behavior was a v4.x
-        //    feature too.
-        //  - Auto-accept was the suspected cause of the Spark-session corruption in v4.9
-        //    (scanned the whole window for "accept" text and clicked it). Council-flagged as
-        //    permanently off-limits.
-        //  - Auto-start Trip on accept can only be done safely via the read-only post-accept
-        //    screen observation (deferred to a future release if Spark UI patterns stabilize).
-        //    The current v3.7+ flow is "tap the verdict notification → Start Trip dialog",
-        //    which is one-tap manual and doesn't risk clicking the wrong thing in Spark.
-
+        // ── Learned calibration ───────────────────────────────────────────────────────────────
         Card(
             shape = RoundedCornerShape(20.dp),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -269,6 +450,7 @@ fun SettingsScreen(contentPadding: PaddingValues) {
             }
         }
 
+        // ── Diagnostics ───────────────────────────────────────────────────────────────────────
         Card(
             shape = RoundedCornerShape(20.dp),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
@@ -319,7 +501,7 @@ fun SettingsScreen(contentPadding: PaddingValues) {
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    androidx.compose.material3.Surface(
+                    Surface(
                         shape = RoundedCornerShape(10.dp),
                         color = MaterialTheme.colorScheme.surfaceVariant,
                     ) {
@@ -339,20 +521,70 @@ fun SettingsScreen(contentPadding: PaddingValues) {
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
+
+                // v4 Section 0: node tree dump for "Just For You" investigation.
+                Spacer(Modifier.height(4.dp))
+                Text("Node tree dump", style = MaterialTheme.typography.titleSmall)
+                Text(
+                    "Arms the accessibility service to capture the full Spark offer screen layout " +
+                        "on the next offer that appears. Dumps to Downloads/SparkDecision/ and logcat " +
+                        "(tag SPARK_TREE). Use this to identify destination fields, tip amounts, or " +
+                        "stable view IDs Spark doesn't show in its UI.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = {
+                            SparkAccessibilityService.nodeDumpArmed.set(true)
+                            dumpArmed = true
+                            Toast.makeText(ctx, "Armed — open a Spark offer to dump", Toast.LENGTH_SHORT).show()
+                        },
+                    ) {
+                        Text(if (dumpArmed) "Armed ✓" else "Arm dump")
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            val f: File? = SparkAccessibilityService.lastDumpFile
+                            if (f == null || !f.exists()) {
+                                Toast.makeText(ctx, "No dump yet", Toast.LENGTH_SHORT).show()
+                                return@OutlinedButton
+                            }
+                            val uri = androidx.core.content.FileProvider.getUriForFile(
+                                ctx, "${ctx.packageName}.fileprovider", f
+                            )
+                            val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(Intent.EXTRA_STREAM, uri)
+                                putExtra(Intent.EXTRA_SUBJECT, "Spark node dump ${f.name}")
+                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            }
+                            ctx.startActivity(Intent.createChooser(shareIntent, "Share dump"))
+                        },
+                        enabled = SparkAccessibilityService.lastDumpFile?.exists() == true,
+                    ) {
+                        Text("Share last dump")
+                    }
+                }
+                if (dumpArmed) {
+                    Text(
+                        "Waiting for next Spark offer screen…",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
             }
         }
 
+        // ── Restore defaults ──────────────────────────────────────────────────────────────────
         Card(
             shape = RoundedCornerShape(20.dp),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         ) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Restore defaults", style = MaterialTheme.typography.titleMedium)
                 Text(
-                    "Restore defaults",
-                    style = MaterialTheme.typography.titleMedium,
-                )
-                Text(
-                    "Resets cost assumptions to gas \$4.75 / 26 mpg / \$0.725 per mile.",
+                    "Resets all settings to defaults. Trip history is not affected.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -362,6 +594,7 @@ fun SettingsScreen(contentPadding: PaddingValues) {
             }
         }
 
+        // ── About ─────────────────────────────────────────────────────────────────────────────
         Card(
             shape = RoundedCornerShape(20.dp),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -384,10 +617,19 @@ fun SettingsScreen(contentPadding: PaddingValues) {
                     "Spark Decision",
                     style = MaterialTheme.typography.bodyLarge,
                 )
+                // Long-press arms the next-offer node-tree dump (Section 0 diagnostic).
                 Text(
                     "Version $versionName (build $versionCode)",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.combinedClickable(
+                        onClick = {},
+                        onLongClick = {
+                            SparkAccessibilityService.nodeDumpArmed.set(true)
+                            dumpArmed = true
+                            Toast.makeText(ctx, "Dump armed — open a Spark offer", Toast.LENGTH_SHORT).show()
+                        },
+                    ),
                 )
                 Text(
                     "Package: ${ctx.packageName}",
@@ -395,10 +637,7 @@ fun SettingsScreen(contentPadding: PaddingValues) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Spacer(Modifier.height(6.dp))
-                Text(
-                    "Where your data lives",
-                    style = MaterialTheme.typography.titleSmall,
-                )
+                Text("Where your data lives", style = MaterialTheme.typography.titleSmall)
                 Text(
                     "Trip log and captures are stored locally on this device. Android's " +
                         "Auto Backup automatically backs them up to your Google account " +
@@ -418,8 +657,7 @@ fun SettingsScreen(contentPadding: PaddingValues) {
             title = { Text("Restore default settings?") },
             text = {
                 Text(
-                    "This will reset gas price, MPG, vehicle cost, default extra minutes, and " +
-                        "round-trip mode back to defaults. Your trip history is not affected."
+                    "This will reset all settings back to defaults. Your trip history is not affected."
                 )
             },
             confirmButton = {

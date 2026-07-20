@@ -31,6 +31,10 @@ data class Trip(
     val leftStoreAt: Long? = null,
     /** Comma-separated epoch millis, one per delivery drop-off, in arrival order. */
     val dropOffTimestamps: String = "",
+    /** Normalized destination area key, matched against the return_distances cache. Null on legacy rows. */
+    val destinationAreaKey: String? = null,
+    /** Measured return leg in miles (actualMiles − sparkMiles). Null when not calculable. */
+    val measuredReturnMiles: Double? = null,
 ) {
     val actualMinutes: Int
         get() = ((endTimestamp - startTimestamp) / 60_000L).toInt().coerceAtLeast(0)

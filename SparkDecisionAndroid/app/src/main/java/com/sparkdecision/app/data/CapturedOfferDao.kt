@@ -73,4 +73,27 @@ interface CapturedOfferDao {
         stops: Int,
         sinceMs: Long,
     ): CapturedOffer?
+
+    /**
+     * Section 7: bump/re-offer detector. Returns all sightings of the same route signature
+     * within the past 7 days, oldest first. Miles matched within ±0.5 to absorb OCR jitter
+     * (equivalent to 1-decimal rounding). Used to detect Walmart's progressive re-offer pattern
+     * and surface "bumped +$X" or "this route peaked at $Y" chips on the offer card.
+     */
+    @Query(
+        """
+        SELECT * FROM captured_offers
+        WHERE ABS(sparkMiles - :miles) < 0.5
+          AND stops = :stops
+          AND orderType = :orderType
+          AND capturedAt > :since
+        ORDER BY capturedAt ASC
+        """,
+    )
+    suspend fun findRouteHistory(
+        miles: Double,
+        stops: Int,
+        orderType: String,
+        since: Long,
+    ): List<CapturedOffer>
 }
