@@ -79,8 +79,8 @@ fun scoreOffer(input: OfferInput, metrics: OfferMetrics, settings: Settings = Se
             Decision.ACCEPT to "Strong offer: \$%.0f/hr profit (your floor: \$%.0f), \$%.0f after car costs over ~%d min real.".format(
                 pph, settings.acceptProfitPerHour, profit, metrics.estimatedMinutes)
         score >= 2 || pph >= settings.maybeProfitPerHour ->
-            Decision.MAYBE to "Borderline: \$%.0f/hr profit (your floor: \$%.0f), \$%.0f after car costs — only take if pickup is quick.".format(
-                pph, settings.acceptProfitPerHour, profit)
+            Decision.MAYBE to "Borderline: \$%.0f/hr profit (your maybe-line: \$%.0f, floor: \$%.0f), \$%.0f after car costs — only take if pickup is quick.".format(
+                pph, settings.maybeProfitPerHour, settings.acceptProfitPerHour, profit)
         else ->
             Decision.REJECT to "Reject: \$%.0f/hr profit vs your \$%.0f/hr floor. Decline actively.".format(
                 pph, settings.acceptProfitPerHour)
