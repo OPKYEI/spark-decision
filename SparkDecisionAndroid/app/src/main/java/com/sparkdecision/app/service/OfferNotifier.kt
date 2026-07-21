@@ -63,15 +63,20 @@ object OfferNotifier {
         score: ScoreResult,
         dedupKey: String,
         captureId: Long,
+        bumpChip: String? = null,
     ) {
         ensureChannel(context)
 
-        val title = buildTitle(offer.pay, score.decision)
-        val pillText = score.decision.label()
-        val payText = offer.pay?.let { Format.money(it) } ?: "--"
+        // v4.1 copy standard: every dollar figure carries a label saying what it measures.
+        // Title leads with profit/hr — the decision metric — so the driver can decide from
+        // the heads-up alone. Gross $/hr is parenthesized and labeled "before costs".
+        val title = buildTitle(offer.pay, score.decision, metrics.profitPerHour)
+
+        // Miles line: forward + return shown separately, return labeled with its source.
+        val returnLabel = if (metrics.returnSource == "default") "est." else "measured"
         val routeText = listOfNotNull(
-            offer.miles?.let { "%.1f mi".format(it) },
-            offer.minutes?.let { "$it min" },
+            offer.miles?.let { "%.1f mi + ~%.0f mi back ($returnLabel)".format(it, metrics.returnMiles) },
+            "~${metrics.estimatedMinutes} min real",
             // v3.19: display drop-offs, not Spark's raw "stops" count. Spark includes
             // the Walmart pickup as stop #1 so its number is one higher than the actual
             // delivery count, which confused users comparing our notification text to
@@ -83,14 +88,17 @@ object OfferNotifier {
             offer.orderType?.takeIf { it.isNotBlank() },
         ).joinToString(" · ")
 
-        val metricsLine = listOf(
-            "${Format.money(metrics.payPerMile)}/mi",
-            "${Format.money(metrics.payPerHour)}/hr",
-            "Cash ${Format.money(metrics.cashAfterGas)}",
-            "Profit ${Format.money(metrics.conservativeProfit)}",
-        ).joinToString(" · ")
+        val metricsLine =
+            "Profit ${Format.money(metrics.conservativeProfit)} after car costs · " +
+                "(${Format.money(metrics.payPerHour)}/hr gross before costs)"
 
-        val expanded = "$pillText  ·  $payText\n$routeText\n$metricsLine\n${score.reason}"
+        // Verdict line (score.reason) always carries: profit/hr, the word "profit", the
+        // user's threshold from Settings, and the action. Title renders above bigText, so
+        // the expanded view reads: verdict+pay+profit/hr, route, labeled money line, verdict.
+        // The bump chip (Section E) rides on the verdict line — negotiating info at decision
+        // time.
+        val verdictLine = if (bumpChip != null) "${score.reason} · $bumpChip" else score.reason
+        val expanded = "$routeText\n$metricsLine\n$verdictLine"
 
         val tapIntent = Intent(context, MainActivity::class.java).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
@@ -205,9 +213,9 @@ object OfferNotifier {
         }
     }
 
-    private fun buildTitle(pay: Double?, decision: Decision): String {
+    private fun buildTitle(pay: Double?, decision: Decision, profitPerHour: Double): String {
         val payStr = pay?.let { Format.money(it) } ?: "--"
-        return "${decision.label()} · $payStr"
+        return "${decision.label()} · $payStr → \$%.0f/hr profit".format(profitPerHour)
     }
 
     private fun Decision.label(): String = when (this) {

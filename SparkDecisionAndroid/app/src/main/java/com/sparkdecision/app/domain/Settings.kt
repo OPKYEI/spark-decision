@@ -13,7 +13,10 @@ data class Settings(
 
     // ── Time model ────────────────────────────────────────────────────────────────────────
     /** Extra minutes added on top of Spark's shown time for manual single-offer entry only.
-     *  Auto-capture path always uses 0 — Spark's card already includes shop/load time. */
+     *  Auto-capture path always uses 0 — Spark's card already includes shop/load time.
+     *  v4.0 intentionally changed this default 15 → 0 for that reason; the manual
+     *  single-offer screen still exposes an editable "Extra pickup/shopping/wait min"
+     *  field (seeded from this value) so the driver can add padding by hand. */
     val defaultExtraShoppingMinutes: Int = 0,
     val defaultRoundTrip: Boolean = true,
     /** Blended average speed for return-leg drive time estimate. Rural default 32 mph. */

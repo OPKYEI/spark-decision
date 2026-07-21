@@ -71,15 +71,21 @@ fun TopSummary(
                     }
                 }
                 if (bestPay != null && bestMetrics != null && bestScore != null) {
+                    // Profit/hr is the decision metric — it leads; gross is labeled or omitted.
                     Text(
                         listOf(
                             Format.money(bestPay),
-                            "${Format.money(bestMetrics.payPerMile)}/mi",
-                            Format.rate(bestMetrics.payPerHour),
-                            "Profit ${Format.money(bestMetrics.conservativeProfit)}",
+                            "\$%.0f/hr profit".format(bestMetrics.profitPerHour),
+                            "Profit ${Format.money(bestMetrics.conservativeProfit)} after car costs",
                         ).joinToString(" · "),
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold,
+                    )
+                    Text(
+                        "${Format.money(bestMetrics.payPerMile)}/mi · " +
+                            "${Format.rate(bestMetrics.payPerHour)} gross before costs",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Text(
                         bestScore.reason,

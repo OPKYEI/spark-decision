@@ -46,7 +46,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.sparkdecision.app.data.ActiveTrip
+import com.sparkdecision.app.data.AppDatabase
+import com.sparkdecision.app.data.AreaCoords
 import com.sparkdecision.app.data.CalibrationStore
+import com.sparkdecision.app.data.ReturnDistanceResolver
 import com.sparkdecision.app.data.SettingsStore
 import com.sparkdecision.app.domain.Allocation
 import com.sparkdecision.app.domain.Calibration
@@ -59,7 +62,7 @@ import com.sparkdecision.app.domain.OcrStatus
 import com.sparkdecision.app.domain.allocationFor
 import com.sparkdecision.app.domain.metrics
 import com.sparkdecision.app.domain.ocrStatus
-import com.sparkdecision.app.domain.scoreBatch
+import com.sparkdecision.app.domain.scoreOffer
 import com.sparkdecision.app.domain.validity
 
 private data class Ranked(
@@ -90,6 +93,16 @@ fun BatchScreen(
     val rawCalibration by CalibrationStore.state.collectAsStateWithLifecycle()
     val calibration = if (settings.useLearnedCalibration) rawCalibration else Calibration.NONE
 
+    // v4.1 Section D3: return-leg resolution inputs for the optional destination-area field.
+    val areaCoords = remember(ctx) { AreaCoords.load(ctx) }
+    val returnCache by remember(ctx) {
+        AppDatabase.get(ctx).returnDistanceDao().observeAll()
+    }.collectAsStateWithLifecycle(initialValue = emptyList())
+    val areaOptions = remember(areaCoords, returnCache) {
+        (areaCoords.values.map { it.displayName } + returnCache.map { it.displayName })
+            .distinct().sorted()
+    }
+
     LaunchedEffect(Unit) { viewModel.ensureNonEmpty() }
 
     // v3.7: screenshot import removed. Manual Add offer button on the HeaderActions row
@@ -97,12 +110,20 @@ fun BatchScreen(
 
     // Compute ranking. Valid offers ranked first by score then $/mile; invalid offers stable
     // order at the bottom. Only valid offers get a real rank number; invalid get rank=0.
-    val ranked: List<Ranked> = remember(entries, settings, calibration) {
+    val ranked: List<Ranked> = remember(entries, settings, calibration, returnCache) {
         val computed = entries.map { e ->
-            val input = e.toInput()
+            val resolved = ReturnDistanceResolver.resolveFromLoaded(
+                e.destinationArea, returnCache, areaCoords, settings,
+            )
+            val input = e.toInput().let { base ->
+                if (resolved != null) base.copy(
+                    resolvedReturnMiles = resolved.miles,
+                    resolvedReturnSource = resolved.source,
+                ) else base
+            }
             val v = input.validity()
             val m = input.metrics(settings, calibration)
-            val s = scoreBatch(input, m)
+            val s = scoreOffer(input, m, settings)
             val o = input.ocrStatus()
             val a = allocationFor(m, settings)
             Quad(e, input, m, s, v, o, a)
@@ -165,6 +186,7 @@ fun BatchScreen(
                                 entry = e,
                                 onChange = { newEntry -> viewModel.update(e.id) { newEntry } },
                                 onDelete = { viewModel.remove(e.id) },
+                                areaOptions = areaOptions,
                             )
                         }
                         item { Spacer(Modifier.height(40.dp)) }
@@ -194,6 +216,7 @@ fun BatchScreen(
                                 ocrStatus = r.ocrStatus,
                                 allocation = r.allocation,
                                 maxDropOffs = settings.maxDropOffs,
+                                areaOptions = areaOptions,
                                 onChange = { newEntry -> viewModel.update(r.entry.id) { newEntry } },
                                 onToggleEdit = { viewModel.toggleExpanded(r.entry.id) },
                                 onStartTrip = {
@@ -207,6 +230,7 @@ fun BatchScreen(
                                             decisionScore = r.score.score,
                                             startTimestamp = System.currentTimeMillis(),
                                             odometerStart = null,
+                                            destinationArea = r.entry.destinationArea.ifBlank { null },
                                         )
                                     )
                                 },

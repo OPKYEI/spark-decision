@@ -9,6 +9,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.sparkdecision.app.ui.components.DestinationAreaDropdown
 import com.sparkdecision.app.ui.components.LabeledNumberField
 import com.sparkdecision.app.ui.components.LabeledTextField
 import com.sparkdecision.app.ui.components.ToggleRow
@@ -22,6 +23,7 @@ fun OfferEditor(
     entry: OfferEntry,
     onChange: (OfferEntry) -> Unit,
     modifier: Modifier = Modifier,
+    areaOptions: List<String> = emptyList(),
 ) {
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -36,6 +38,12 @@ fun OfferEditor(
             LabeledNumberField("Extra min", entry.extraMinutes, { onChange(entry.copy(extraMinutes = it)) }, Modifier.weight(1f), decimal = false)
             LabeledTextField("Order type", entry.orderType, { onChange(entry.copy(orderType = it)) }, Modifier.weight(1f), placeholder = "Shopping / Curbside / …")
         }
+
+        DestinationAreaDropdown(
+            value = entry.destinationArea,
+            options = areaOptions,
+            onSelect = { onChange(entry.copy(destinationArea = it)) },
+        )
 
         Text("Conditions", style = MaterialTheme.typography.labelLarge)
         ToggleRow("Round-trip miles (Spark × 2)", entry.roundTrip) { onChange(entry.copy(roundTrip = !entry.roundTrip)) }

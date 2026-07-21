@@ -39,6 +39,7 @@ import kotlin.math.roundToInt
 class SparkAccessibilityService : AccessibilityService() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val returnResolver by lazy { com.sparkdecision.app.data.ReturnDistanceResolver(this) }
     @Volatile private var lastParseAt = 0L
     @Volatile private var lastCaptureAt = 0L
 
@@ -172,6 +173,13 @@ class SparkAccessibilityService : AccessibilityService() {
             recentDedup.entries.removeAll { it.value < cutoff }
         }
 
+        // v4.1 Section D: resolve the return leg from the destination area when the parser
+        // supplies one (null until Section-0 area extraction lands — resolver then no-ops
+        // and metrics fall back to the settings default chain).
+        val resolvedReturn = runCatching {
+            returnResolver.resolve(offer.destinationArea, settings)
+        }.getOrNull()
+
         val input = OfferInput(
             pay = pay,
             stops = stops,
@@ -183,6 +191,8 @@ class SparkAccessibilityService : AccessibilityService() {
             orderType = offer.orderType.orEmpty(),
             apartment = offer.rawText.contains("Apartment", ignoreCase = true),
             roundTrip = settings.defaultRoundTrip,
+            resolvedReturnMiles = resolvedReturn?.miles,
+            resolvedReturnSource = resolvedReturn?.source ?: "default",
         )
 
         val calibration = if (settings.useLearnedCalibration)
@@ -191,6 +201,19 @@ class SparkAccessibilityService : AccessibilityService() {
 
         val metrics = input.metrics(settings, calibration)
         val score = scoreOffer(input, metrics, settings)
+
+        // v4.1 Section E: bump detector. Query prior sightings of this route signature
+        // (7-day lookback) BEFORE inserting the current capture so it isn't self-matched.
+        // Informational only — never alters the score.
+        val bumpChip = runCatching {
+            val history = dao.findRouteHistory(
+                miles = miles,
+                stops = stops,
+                orderType = input.orderType,
+                since = System.currentTimeMillis() - BUMP_LOOKBACK_MS,
+            )
+            com.sparkdecision.app.domain.BumpDetector.chip(pay, history.map { it.pay })
+        }.getOrNull()
 
         val captured = CapturedOffer(
             capturedAt = System.currentTimeMillis(),
@@ -211,7 +234,7 @@ class SparkAccessibilityService : AccessibilityService() {
         val capturedId = runCatching { dao.insert(captured) }.getOrDefault(0L)
         lastCaptureAt = SystemClock.elapsedRealtime()
 
-        OfferNotifier.post(applicationContext, offer, metrics, score, key, capturedId)
+        OfferNotifier.post(applicationContext, offer, metrics, score, key, capturedId, bumpChip)
     }
 
     // ── Section 0: node tree diagnostic ──────────────────────────────────────────────────
@@ -304,6 +327,7 @@ class SparkAccessibilityService : AccessibilityService() {
         private const val DEDUP_TTL_MS = 10_000L
         private const val ACCEPT_DETECT_GATE_MS = 5L * 60_000L
         private const val ACCEPT_DETECT_LOOKBACK_MS = 5L * 60_000L
+        private const val BUMP_LOOKBACK_MS = 7L * 24 * 60 * 60_000L
 
         /** Set true from Settings (long-press version string) to arm one node-tree dump. */
         val nodeDumpArmed = AtomicBoolean(false)
