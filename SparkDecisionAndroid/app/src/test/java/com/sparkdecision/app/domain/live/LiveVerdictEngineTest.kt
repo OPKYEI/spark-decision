@@ -166,16 +166,25 @@ class LiveVerdictEngineTest {
             pay = pay, stops = 2, miles = miles, minutes = minutes,
             orderType = "Shopping", rawText = "",
         )
+        // v4.1: fills the v4 constructor params (return leg + profit/hr) that this
+        // helper predates. Values mirror the pre-v4 assumptions: no vehicle cost, no
+        // return leg, so profit/hr == gross pay/hr.
         val metrics = OfferMetrics(
             realMiles = miles * 2,
+            returnMiles = 0.0,
+            returnSource = "default",
             totalMinutes = minutes,
+            estimatedMinutes = minutes,
             payPerMile = pay / (miles * 2),
             payPerHour = pay / (minutes / 60.0),
             gasCost = 0.0, gasProfit = pay,
             conservativeVehicleCost = 0.0, conservativeProfit = pay,
             cashAfterGas = pay,
+            profitPerHour = pay / (minutes / 60.0),
             gasReserve = 0.0, totalVehicleReserve = 0.0, carReserve = 0.0,
             hasFullRoute = true,
+            profitPerHourBest = pay / (minutes / 60.0),
+            profitPerHourWorst = pay / (minutes / 60.0),
         )
         val score = ScoreResult(
             score = 5,
