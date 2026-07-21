@@ -31,6 +31,7 @@ fun ReviewCard(
     onChange: (OfferEntry) -> Unit,
     onDelete: () -> Unit,
     modifier: Modifier = Modifier,
+    areaOptions: List<String> = emptyList(),
 ) {
     val v = entry.toInput().validity()
     val c = decisionColors()
@@ -85,7 +86,7 @@ fun ReviewCard(
                 }
             }
 
-            OfferEditor(entry, onChange)
+            OfferEditor(entry, onChange, areaOptions = areaOptions)
         }
     }
 }

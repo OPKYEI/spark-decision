@@ -19,11 +19,16 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.sparkdecision.app.data.ActiveTrip
+import com.sparkdecision.app.data.AppDatabase
+import com.sparkdecision.app.data.AreaCoords
 import com.sparkdecision.app.data.PendingOfferStart
 import com.sparkdecision.app.ui.Format
+import com.sparkdecision.app.ui.components.DestinationAreaDropdown
 
 /**
  * Dialog launched when the user taps a verdict notification. Pre-fills the offer details from
@@ -43,6 +48,19 @@ fun StartTripDialog(
 ) {
     var odoText by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
+
+    // v4.1 Section D4: optional destination area — lets trip-end odometer data feed the
+    // measured return-distance cache.
+    val ctx = LocalContext.current
+    var destinationArea by remember { mutableStateOf("") }
+    val areaCoords = remember(ctx) { AreaCoords.load(ctx) }
+    val returnCache by remember(ctx) {
+        AppDatabase.get(ctx).returnDistanceDao().observeAll()
+    }.collectAsStateWithLifecycle(initialValue = emptyList())
+    val areaOptions = remember(areaCoords, returnCache) {
+        (areaCoords.values.map { it.displayName } + returnCache.map { it.displayName })
+            .distinct().sorted()
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -80,6 +98,11 @@ fun StartTripDialog(
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         modifier = Modifier.fillMaxWidth(),
                     )
+                    DestinationAreaDropdown(
+                        value = destinationArea,
+                        options = areaOptions,
+                        onSelect = { destinationArea = it },
+                    )
                     error?.let {
                         Text(
                             it,
@@ -116,6 +139,7 @@ fun StartTripDialog(
                                 decisionScore = pending.decisionScore,
                                 startTimestamp = System.currentTimeMillis(),
                                 odometerStart = odo,
+                                destinationArea = destinationArea.ifBlank { null },
                             )
                         )
                     }

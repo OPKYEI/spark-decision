@@ -116,8 +116,10 @@ object CsvExporter {
                     actualMiles?.let { "%.2f".format(it) }.orEmpty(),
                     t.actualMinutes.toString(),
                     m.estimatedMinutes.toString(),
-                    "%.1f".format(m.returnMiles),
-                    m.returnSource,
+                    // v4.1: trips that recorded a measured return leg export the real value,
+                    // not the reconstructed default estimate.
+                    "%.1f".format(t.measuredReturnMiles ?: m.returnMiles),
+                    if (t.measuredReturnMiles != null) "measured" else m.returnSource,
                     "%.2f".format(t.gasPricePerGallon),
                     "%.2f".format(gasCost),
                     "%.2f".format(cashAfterGas),

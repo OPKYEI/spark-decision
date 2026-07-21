@@ -61,6 +61,7 @@ fun RankedCard(
     ocrStatus: OcrStatus,
     allocation: Allocation,
     maxDropOffs: Int = 12,
+    areaOptions: List<String> = emptyList(),
     onChange: (OfferEntry) -> Unit,
     onToggleEdit: () -> Unit,
     onStartTrip: () -> Unit,
@@ -116,10 +117,12 @@ fun RankedCard(
                 isValid = "miles" !in validity.missing && "minutes" !in validity.missing,
             )
             if (validity.isValid) {
+                // Real route = forward + return leg; minutes are the estimate used for all
+                // $/hr math, not the card's shown minutes.
                 RouteLine(
-                    label = "Estimated real",
+                    label = "Real (incl. return)",
                     miles = metrics.realMiles,
-                    minutes = metrics.totalMinutes,
+                    minutes = metrics.estimatedMinutes,
                     stops = 0,
                     showStops = false,
                     isValid = true,
@@ -146,31 +149,43 @@ fun RankedCard(
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
-            // 2x2 metric grid — dashes when invalid. Cash after gas + Profit after vehicle cost
-            // sit on the second row so the driver sees both fuel-adjusted cash and conservative
-            // profit at a glance.
+            // 2x2 metric grid — dashes when invalid. Profit/hr (the decision metric) leads;
+            // gross $/hr is secondary and explicitly labeled "before costs".
             Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 MetricLabelValue(
-                    "$ / mile",
-                    Format.moneyOrDash(metrics.payPerMile, validity.isValid),
+                    "Profit / hr (after car costs)",
+                    Format.rateOrDash(metrics.profitPerHour, validity.isValid),
                     Modifier.weight(1f),
                 )
                 MetricLabelValue(
-                    "$ / hour",
-                    Format.rateOrDash(metrics.payPerHour, validity.isValid),
+                    "Profit after car costs",
+                    Format.moneyOrDash(metrics.conservativeProfit, validity.isValid),
                     Modifier.weight(1f),
                 )
             }
             Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 MetricLabelValue(
-                    "Cash after gas",
-                    Format.moneyOrDash(metrics.cashAfterGas, validity.isValid),
+                    "Gross / hr (before costs)",
+                    Format.rateOrDash(metrics.payPerHour, validity.isValid),
                     Modifier.weight(1f),
                 )
                 MetricLabelValue(
-                    "Profit after vehicle cost",
-                    Format.moneyOrDash(metrics.conservativeProfit, validity.isValid),
+                    "$ / mile",
+                    Format.moneyOrDash(metrics.payPerMile, validity.isValid),
                     Modifier.weight(1f),
+                )
+            }
+
+            // When the return leg is a default guess, the single profit/hr number is false
+            // precision — show the best/worst spread instead of pretending we know.
+            if (validity.isValid && metrics.returnSource == "default") {
+                Text(
+                    "\$%.0f–%.0f/hr profit depending on return leg".format(
+                        minOf(metrics.profitPerHourWorst, metrics.profitPerHourBest),
+                        maxOf(metrics.profitPerHourWorst, metrics.profitPerHourBest),
+                    ),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
 
@@ -202,7 +217,7 @@ fun RankedCard(
             AnimatedVisibility(visible = entry.expanded) {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    OfferEditor(entry = entry, onChange = onChange)
+                    OfferEditor(entry = entry, onChange = onChange, areaOptions = areaOptions)
                 }
             }
         }

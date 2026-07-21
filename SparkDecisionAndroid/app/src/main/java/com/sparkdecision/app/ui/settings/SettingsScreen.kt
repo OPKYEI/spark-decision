@@ -38,7 +38,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.sparkdecision.app.data.AppDatabase
 import com.sparkdecision.app.data.CalibrationStore
+import com.sparkdecision.app.data.ReturnDistance
 import com.sparkdecision.app.data.SettingsStore
 import com.sparkdecision.app.domain.Settings
 import com.sparkdecision.app.service.LogCapture
@@ -276,6 +278,52 @@ fun SettingsScreen(contentPadding: PaddingValues) {
             }
         }
 
+        // ── v4.1 Glossary — what the numbers mean ────────────────────────────────────────────
+        Card(
+            shape = RoundedCornerShape(20.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        ) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("What the numbers mean", style = MaterialTheme.typography.titleMedium)
+                GlossaryEntry(
+                    term = "Profit/hr",
+                    definition = "The decision metric. Pay minus the full vehicle cost, divided by " +
+                        "real time including the drive back to the store. This is the number the " +
+                        "verdict is based on — compare it to your accept floor.",
+                )
+                GlossaryEntry(
+                    term = "Gross/hr",
+                    definition = "Pay divided by real time, before any car costs come out. It looks " +
+                        "bigger than what you actually keep. Shown only for reference — never " +
+                        "decide from it.",
+                )
+                GlossaryEntry(
+                    term = "Cash after gas",
+                    definition = "Pay minus gas only. Roughly what lands in your pocket today, but " +
+                        "it ignores tires, maintenance, and depreciation your car is quietly " +
+                        "spending.",
+                )
+                GlossaryEntry(
+                    term = "Profit after car costs",
+                    definition = "Pay minus the full per-mile vehicle cost (gas + wear + maintenance " +
+                        "+ depreciation, using your Settings rate). The money the offer really " +
+                        "leaves you with.",
+                )
+                GlossaryEntry(
+                    term = "Real minutes",
+                    definition = "Our time estimate for the whole job: Spark's card time plus the " +
+                        "return drive, corrected when the card's minutes are implausibly low. " +
+                        "All $/hr figures use this, not the card's minutes.",
+                )
+                GlossaryEntry(
+                    term = "Return est. / measured",
+                    definition = "Where the return-leg miles came from. \"est.\" is a default or " +
+                        "map-based guess; \"measured\" is averaged from your own recorded trips " +
+                        "to that area — measured always wins.",
+                )
+            }
+        }
+
         // ── v4 Return distance ────────────────────────────────────────────────────────────────
         Card(
             shape = RoundedCornerShape(20.dp),
@@ -349,6 +397,101 @@ fun SettingsScreen(contentPadding: PaddingValues) {
                         onValueChange = {
                             retWorst = it
                             it.toDoubleOrNull()?.let { v -> commit { s -> s.copy(returnMilesWorst = v) } }
+                        },
+                    )
+                }
+            }
+        }
+
+        // ── v4.1 Cached return distances (Section D5) ────────────────────────────────────────
+        Card(
+            shape = RoundedCornerShape(20.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        ) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Known destination areas", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    "Return-leg distances the app has measured, geocoded, or you've set by " +
+                        "hand. Measured values (from your odometer) always win over geocoded " +
+                        "estimates. Edit sets a manual override; delete falls back to geocode.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+
+                val returnDao = remember(ctx) { AppDatabase.get(ctx).returnDistanceDao() }
+                val cachedAreas by returnDao.observeAll()
+                    .collectAsStateWithLifecycle(initialValue = emptyList())
+                var editingArea by remember { mutableStateOf<ReturnDistance?>(null) }
+                val areaScope = rememberCoroutineScope()
+
+                if (cachedAreas.isEmpty()) {
+                    Text(
+                        "Nothing cached yet. Areas appear here after you pick a destination " +
+                            "area on an offer or finish a trip with odometer data.",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                cachedAreas.forEach { area ->
+                    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(area.displayName, style = MaterialTheme.typography.bodyLarge)
+                            Text(
+                                "~${"%.1f".format(area.returnMiles)} mi · " +
+                                    area.source.lowercase() +
+                                    if (area.sampleCount > 0) " · ${area.sampleCount} trips" else "",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        TextButton(onClick = { editingArea = area }) { Text("Edit") }
+                        TextButton(onClick = {
+                            areaScope.launch(Dispatchers.IO) { returnDao.delete(area.areaKey) }
+                        }) { Text("Delete") }
+                    }
+                }
+
+                editingArea?.let { area ->
+                    var milesText by remember(area.areaKey) {
+                        mutableStateOf(Format.number(area.returnMiles, 1))
+                    }
+                    AlertDialog(
+                        onDismissRequest = { editingArea = null },
+                        title = { Text("Return miles for ${area.displayName}") },
+                        text = {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                LabeledNumberField(
+                                    label = "Return leg (mi)",
+                                    value = milesText,
+                                    onValueChange = { milesText = it },
+                                )
+                                Text(
+                                    "Saved as a manual override — it wins over geocoded " +
+                                        "estimates and stops auto-updating from trips.",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        },
+                        confirmButton = {
+                            Button(onClick = {
+                                val v = milesText.toDoubleOrNull()
+                                if (v != null && v > 0) {
+                                    areaScope.launch(Dispatchers.IO) {
+                                        returnDao.upsert(
+                                            area.copy(
+                                                returnMiles = v,
+                                                source = "MANUAL",
+                                                updatedAt = System.currentTimeMillis(),
+                                            )
+                                        )
+                                    }
+                                    editingArea = null
+                                }
+                            }) { Text("Save") }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { editingArea = null }) { Text("Cancel") }
                         },
                     )
                 }
@@ -669,6 +812,18 @@ fun SettingsScreen(contentPadding: PaddingValues) {
             dismissButton = {
                 TextButton(onClick = { showRestoreDialog = false }) { Text("Cancel") }
             },
+        )
+    }
+}
+
+@Composable
+private fun GlossaryEntry(term: String, definition: String) {
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(term, style = MaterialTheme.typography.labelLarge)
+        Text(
+            definition,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
 }

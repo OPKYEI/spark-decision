@@ -33,57 +33,60 @@ fun scoreOffer(input: OfferInput, metrics: OfferMetrics, settings: Settings = Se
     // ── Profit per real hour (master metric) ──────────────────────────────────────────────
     val pph = metrics.profitPerHour
     when {
-        pph >= 30 -> { score += 4; notes += "\$%.0f/hr real profit — strong.".format(pph) }
-        pph >= settings.acceptProfitPerHour -> { score += 3; notes += "\$%.0f/hr real profit.".format(pph) }
-        pph >= settings.maybeProfitPerHour -> { score += 1; notes += "\$%.0f/hr real profit — borderline.".format(pph) }
-        pph < 6 -> { score -= 3; notes += "\$%.0f/hr real profit — well below minimum.".format(pph) }
-        else -> { score -= 1; notes += "\$%.0f/hr real profit — below threshold.".format(pph) }
+        pph >= 30 -> { score += 4; notes += "\$%.0f/hr profit — strong, well above your \$%.0f/hr floor (+4).".format(pph, settings.acceptProfitPerHour) }
+        pph >= settings.acceptProfitPerHour -> { score += 3; notes += "\$%.0f/hr profit — clears your \$%.0f/hr floor (+3).".format(pph, settings.acceptProfitPerHour) }
+        pph >= settings.maybeProfitPerHour -> { score += 1; notes += "\$%.0f/hr profit — between your \$%.0f maybe-line and \$%.0f floor (+1).".format(pph, settings.maybeProfitPerHour, settings.acceptProfitPerHour) }
+        pph < 6 -> { score -= 3; notes += "\$%.0f/hr profit — far below your \$%.0f/hr floor (−3).".format(pph, settings.acceptProfitPerHour) }
+        else -> { score -= 1; notes += "\$%.0f/hr profit — below your \$%.0f/hr floor (−1).".format(pph, settings.acceptProfitPerHour) }
     }
 
     // ── Absolute profit floor ─────────────────────────────────────────────────────────────
     val profit = metrics.conservativeProfit
     when {
-        profit >= 20 -> { score += 2; notes += "\$%.0f profit after vehicle cost.".format(profit) }
-        profit >= settings.minAbsoluteProfitAccept -> { score += 1; notes += "\$%.0f profit after vehicle cost.".format(profit) }
-        profit < 0 -> { score -= 3; notes += "Loses money after vehicle cost." }
+        profit >= 20 -> { score += 2; notes += "\$%.0f profit after car costs (+2).".format(profit) }
+        profit >= settings.minAbsoluteProfitAccept -> { score += 1; notes += "\$%.0f profit after car costs — above your \$%.0f minimum (+1).".format(profit, settings.minAbsoluteProfitAccept) }
+        profit < 0 -> { score -= 3; notes += "Loses money after car costs (−3)." }
     }
 
     // ── $/mile — informational adjustment only (no longer a gate) ─────────────────────────
     val ppm = metrics.payPerMile
     when {
-        ppm < 0.60 -> { score -= 1; notes += "Below \$0.60/mile — hard on the vehicle." }
-        ppm >= 2.0 -> { score += 1; notes += "Excellent \$%.2f/mile.".format(ppm) }
+        ppm < 0.60 -> { score -= 1; notes += "\$%.2f/mi — hard on the vehicle (−1).".format(ppm) }
+        ppm >= 2.0 -> { score += 1; notes += "\$%.2f/mi — excellent per-mile rate (+1).".format(ppm) }
     }
 
     // ── Drop-off risk (capped — time cost already captured in estimatedMinutes) ───────────
     if (input.dropOffs > 2) {
         val penalty = minOf(input.dropOffs - 2, settings.maxStopPenalty)
         score -= penalty
-        notes += "${input.dropOffs} drop-offs — ${penalty}pt risk penalty (capped at ${settings.maxStopPenalty})."
+        val capNote = if (penalty == settings.maxStopPenalty) ", capped" else ""
+        notes += "${input.dropOffs} drop-offs (−$penalty risk$capNote)."
     }
 
     // ── Order-type risk ───────────────────────────────────────────────────────────────────
-    if (input.shopping) { score -= 1; notes += "Shopping — substitution/availability risk." }
-    if (input.apartment) { score -= 1; notes += "Apartment/stairs/confusing drop-off risk." }
+    if (input.shopping) { score -= 1; notes += "Shopping order — substitution/availability risk (−1)." }
+    if (input.apartment) { score -= 1; notes += "Apartment drop-off (−1)." }
 
     // ── Session lock: ties up the car for a long stretch without great pay ────────────────
     if (metrics.estimatedMinutes > 90 && pph < 25) {
         score -= 2
-        notes += "Long session (~${metrics.estimatedMinutes} min total) without strong profit/hr."
+        notes += "Long session ~${metrics.estimatedMinutes} min without premium rate (−2)."
     }
 
     // ── Decision ──────────────────────────────────────────────────────────────────────────
     val (decision, explanation) = when {
         score >= 4 && pph >= settings.acceptProfitPerHour && profit >= settings.minAbsoluteProfitAccept ->
-            Decision.ACCEPT to "Strong offer: \$%.0f/hr real profit, \$%.0f after vehicle cost over ~%d min.".format(
-                pph, profit, metrics.estimatedMinutes)
+            Decision.ACCEPT to "Strong offer: \$%.0f/hr profit (your floor: \$%.0f), \$%.0f after car costs over ~%d min real.".format(
+                pph, settings.acceptProfitPerHour, profit, metrics.estimatedMinutes)
         score >= 2 || pph >= settings.maybeProfitPerHour ->
-            Decision.MAYBE to "Borderline: \$%.0f/hr, \$%.0f profit — only take if pickup is quick.".format(pph, profit)
+            Decision.MAYBE to "Borderline: \$%.0f/hr profit (your floor: \$%.0f), \$%.0f after car costs — only take if pickup is quick.".format(
+                pph, settings.acceptProfitPerHour, profit)
         else ->
-            Decision.REJECT to "Reject: \$%.0f/hr real profit is below your threshold. Decline actively.".format(pph)
+            Decision.REJECT to "Reject: \$%.0f/hr profit vs your \$%.0f/hr floor. Decline actively.".format(
+                pph, settings.acceptProfitPerHour)
     }
 
-    val reason = buildReason(decision, pph, profit, metrics.estimatedMinutes, metrics.returnSource)
+    val reason = buildReason(decision, pph, profit, metrics.estimatedMinutes, settings)
 
     return ScoreResult(
         score = score,
@@ -95,27 +98,42 @@ fun scoreOffer(input: OfferInput, metrics: OfferMetrics, settings: Settings = Se
 }
 
 /** Thin alias so existing Single-mode call sites compile unchanged. */
-fun scoreSingle(input: OfferInput, metrics: OfferMetrics): ScoreResult =
-    scoreOffer(input, metrics)
+fun scoreSingle(input: OfferInput, metrics: OfferMetrics, settings: Settings = Settings.DEFAULT): ScoreResult =
+    scoreOffer(input, metrics, settings)
 
 /** Thin alias so existing Batch-mode call sites compile unchanged. */
-fun scoreBatch(input: OfferInput, metrics: OfferMetrics): ScoreResult =
-    scoreOffer(input, metrics)
+fun scoreBatch(input: OfferInput, metrics: OfferMetrics, settings: Settings = Settings.DEFAULT): ScoreResult =
+    scoreOffer(input, metrics, settings)
 
+/**
+ * v4.1 copy standard: every dollar figure is labeled, and every threshold comparison names
+ * both numbers — the offer's and the user's tunable setting. Never a bare "$X/hr".
+ */
 private fun buildReason(
     decision: Decision,
     pph: Double,
     profit: Double,
     estimatedMinutes: Int,
-    returnSource: String,
-): String {
-    val srcNote = if (returnSource == "default") " (return est.)" else ""
-    return when (decision) {
-        Decision.ACCEPT -> "\$%.0f/hr real profit$srcNote, \$%.0f total over ~%d min.".format(pph, profit, estimatedMinutes)
-        Decision.MAYBE -> "Maybe: \$%.0f/hr$srcNote — accept if the pickup is quick.".format(pph)
-        Decision.REJECT -> "Reject: \$%.0f/hr$srcNote below threshold. Decline — don't time out.".format(pph)
-        Decision.NEEDS_REVIEW -> "Needs review: fix missing fields."
+    settings: Settings,
+): String = when (decision) {
+    Decision.ACCEPT ->
+        "\$%.0f/hr profit (your floor: \$%.0f) · \$%.0f total over ~%d min real.".format(
+            pph, settings.acceptProfitPerHour, profit, estimatedMinutes)
+    Decision.MAYBE -> when {
+        pph >= settings.acceptProfitPerHour ->
+            "\$%.0f/hr profit clears your \$%.0f/hr floor, but risk flags cap it at MAYBE — check the notes.".format(
+                pph, settings.acceptProfitPerHour)
+        pph >= settings.maybeProfitPerHour ->
+            "\$%.0f/hr profit — between your \$%.0f maybe-line and \$%.0f floor. Bump candidate: decline and watch for a re-offer.".format(
+                pph, settings.maybeProfitPerHour, settings.acceptProfitPerHour)
+        else ->
+            "\$%.0f/hr profit is under your \$%.0f maybe-line, but other points keep it a MAYBE — check the notes.".format(
+                pph, settings.maybeProfitPerHour)
     }
+    Decision.REJECT ->
+        "\$%.0f/hr profit vs your \$%.0f/hr floor. Decline actively — don't let it time out.".format(
+            pph, settings.acceptProfitPerHour)
+    Decision.NEEDS_REVIEW -> "Needs review: fix missing fields."
 }
 
 private fun needsReviewResult(validity: OfferValidity): ScoreResult {

@@ -16,6 +16,7 @@ import com.sparkdecision.app.data.SettingsStore
 import com.sparkdecision.app.data.StatsPeriod
 import com.sparkdecision.app.data.Trip
 import com.sparkdecision.app.data.TripStats
+import com.sparkdecision.app.data.normalizeAreaKey
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -127,6 +128,19 @@ class TripsViewModel(app: Application) : AndroidViewModel(app) {
     ) {
         val current = active.value ?: return
         val now = System.currentTimeMillis()
+
+        // v4.1 Section D4: feed the measured return-distance cache. The odometer delta minus
+        // Spark's forward miles is the return leg. Sanity bounds discard obvious odometer
+        // typos (< 0.5 mi) and cross-county nonsense (> 60 mi).
+        val destArea = current.destinationArea?.takeIf { it.isNotBlank() }
+        val destKey = destArea?.let { normalizeAreaKey(it) }?.takeIf { it.isNotBlank() }
+        val actualMiles = current.odometerStart
+            ?.takeIf { odometerEnd >= it }
+            ?.let { odometerEnd - it }
+        val measuredReturn = actualMiles
+            ?.let { it - current.shownMiles }
+            ?.takeIf { it in 0.5..60.0 }
+
         val trip = Trip(
             pay = current.pay,
             shownMiles = current.shownMiles,
@@ -144,9 +158,15 @@ class TripsViewModel(app: Application) : AndroidViewModel(app) {
             arrivedAtStoreAt = current.arrivedAtStoreAt,
             leftStoreAt = current.leftStoreAt,
             dropOffTimestamps = current.dropOffMillis.joinToString(","),
+            destinationAreaKey = destKey,
+            measuredReturnMiles = measuredReturn,
         )
         viewModelScope.launch(Dispatchers.IO) {
             dao.insert(trip)
+            if (destKey != null && destArea != null && measuredReturn != null) {
+                AppDatabase.get(getApplication()).returnDistanceDao()
+                    .foldMeasuredReturn(destKey, destArea, measuredReturn)
+            }
             activeStore.clear()
             // v3.16: write a fresh CSV snapshot of every trip to Downloads/ on every save
             // so data survives uninstall (Android auto-backup only fires every 24h on

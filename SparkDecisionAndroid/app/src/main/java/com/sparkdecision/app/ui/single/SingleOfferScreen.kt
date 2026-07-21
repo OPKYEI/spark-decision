@@ -42,18 +42,22 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.sparkdecision.app.ocr.OfferOcr
 import kotlinx.coroutines.launch
 import com.sparkdecision.app.data.ActiveTrip
+import com.sparkdecision.app.data.AppDatabase
+import com.sparkdecision.app.data.AreaCoords
 import com.sparkdecision.app.data.CalibrationStore
+import com.sparkdecision.app.data.ReturnDistanceResolver
 import com.sparkdecision.app.data.SettingsStore
 import com.sparkdecision.app.domain.Calibration
 import com.sparkdecision.app.domain.Decision
 import com.sparkdecision.app.domain.OfferInput
 import com.sparkdecision.app.domain.allocationFor
 import com.sparkdecision.app.domain.metrics
-import com.sparkdecision.app.domain.scoreSingle
+import com.sparkdecision.app.domain.scoreOffer
 import com.sparkdecision.app.domain.validity
 import com.sparkdecision.app.ui.Format
 import com.sparkdecision.app.ui.components.AllocationBlock
 import com.sparkdecision.app.ui.components.DecisionPill
+import com.sparkdecision.app.ui.components.DestinationAreaDropdown
 import com.sparkdecision.app.ui.components.LabeledNumberField
 import com.sparkdecision.app.ui.components.MetricLabelValue
 import com.sparkdecision.app.ui.components.ToggleRow
@@ -84,6 +88,21 @@ fun SingleOfferScreen(
     var shopping by remember { mutableStateOf(true) }
     var apartment by remember { mutableStateOf(false) }
 
+    // v4.1 Section D3: optional destination area → resolved return leg (cache/geocode)
+    // instead of the settings default guess.
+    var destinationArea by remember { mutableStateOf("") }
+    val areaCoords = remember(ctx) { AreaCoords.load(ctx) }
+    val returnCache by remember(ctx) {
+        AppDatabase.get(ctx).returnDistanceDao().observeAll()
+    }.collectAsStateWithLifecycle(initialValue = emptyList())
+    val areaOptions = remember(areaCoords, returnCache) {
+        (areaCoords.values.map { it.displayName } + returnCache.map { it.displayName })
+            .distinct().sorted()
+    }
+    val resolvedReturn = remember(destinationArea, returnCache, settings) {
+        ReturnDistanceResolver.resolveFromLoaded(destinationArea, returnCache, areaCoords, settings)
+    }
+
     // v3.7: screenshot import removed. Auto-capture from the live verdict notification
     // covers the common case; manual entry below covers everything else.
 
@@ -96,9 +115,11 @@ fun SingleOfferScreen(
         orderType = if (shopping) "Shopping" else "",
         apartment = apartment,
         roundTrip = roundTrip,
+        resolvedReturnMiles = resolvedReturn?.miles,
+        resolvedReturnSource = resolvedReturn?.source ?: "default",
     )
     val metrics = input.metrics(settings, calibration)
-    val result = scoreSingle(input, metrics)
+    val result = scoreOffer(input, metrics, settings)
     val isValid = input.validity().isValid
     val allocation = allocationFor(metrics, settings)
 
@@ -140,7 +161,10 @@ fun SingleOfferScreen(
                 )
                 Text(
                     "${"%.1f".format(input.sparkMiles)} mi · ${input.sparkMinutes} min · ${Format.dropOffsFromStops(input.stops)}  →  " +
-                        "real ${"%.1f".format(metrics.realMiles)} mi · ${metrics.totalMinutes} min",
+                        "real ${"%.1f".format(metrics.realMiles)} mi incl. " +
+                        "~${"%.0f".format(metrics.returnMiles)} mi back " +
+                        "(${if (metrics.returnSource == "default") "est." else metrics.returnSource}) · " +
+                        "~${metrics.estimatedMinutes} min real",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -158,13 +182,34 @@ fun SingleOfferScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                // Profit/hr (the decision metric) leads; gross $/hr is secondary and labeled.
                 Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    MetricLabelValue("Profit / hr (after car costs)", Format.rateOrDash(metrics.profitPerHour, isValid), Modifier.weight(1f))
+                    MetricLabelValue("Profit after car costs", Format.moneyOrDash(metrics.conservativeProfit, isValid), Modifier.weight(1f))
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    MetricLabelValue("Gross / hr (before costs)", Format.rateOrDash(metrics.payPerHour, isValid), Modifier.weight(1f))
                     MetricLabelValue("$ / mile", Format.moneyOrDash(metrics.payPerMile, isValid), Modifier.weight(1f))
-                    MetricLabelValue("$ / hour", Format.rateOrDash(metrics.payPerHour, isValid), Modifier.weight(1f))
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                     MetricLabelValue("Cash after gas", Format.moneyOrDash(metrics.cashAfterGas, isValid), Modifier.weight(1f))
-                    MetricLabelValue("Profit after vehicle cost", Format.moneyOrDash(metrics.conservativeProfit, isValid), Modifier.weight(1f))
+                    MetricLabelValue(
+                        "Return leg",
+                        if (isValid) "~${"%.0f".format(metrics.returnMiles)} mi " +
+                            (if (metrics.returnSource == "default") "(est.)" else "(${metrics.returnSource})")
+                        else "--",
+                        Modifier.weight(1f),
+                    )
+                }
+                if (isValid && metrics.returnSource == "default") {
+                    Text(
+                        "\$%.0f–%.0f/hr profit depending on return leg".format(
+                            minOf(metrics.profitPerHourWorst, metrics.profitPerHourBest),
+                            maxOf(metrics.profitPerHourWorst, metrics.profitPerHourBest),
+                        ),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
 
                 if (isValid) {
@@ -184,6 +229,7 @@ fun SingleOfferScreen(
                                 decisionScore = result.score,
                                 startTimestamp = System.currentTimeMillis(),
                                 odometerStart = null,
+                                destinationArea = destinationArea.ifBlank { null },
                             )
                         )
                     },
@@ -237,6 +283,18 @@ fun SingleOfferScreen(
                 ToggleRow("Round-trip miles (Spark × 2)", roundTrip) { roundTrip = !roundTrip }
                 ToggleRow("Shopping order", shopping) { shopping = !shopping }
                 ToggleRow("Apartment / stairs / confusing drop-off", apartment) { apartment = !apartment }
+                DestinationAreaDropdown(
+                    value = destinationArea,
+                    options = areaOptions,
+                    onSelect = { destinationArea = it },
+                )
+                if (resolvedReturn != null) {
+                    Text(
+                        "Return leg: ~${"%.1f".format(resolvedReturn.miles)} mi (${resolvedReturn.source})",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
         }
 

@@ -20,6 +20,8 @@ data class OfferEntry(
     val shopping: Boolean = false,
     val apartment: Boolean = false,
     val roundTrip: Boolean = true,
+    /** v4.1 Section D3: optional destination area display name for return-leg resolution. */
+    val destinationArea: String = "",
     /** Toggled per-card to expand the inline editor on Ranked screen. */
     val expanded: Boolean = false,
 ) {

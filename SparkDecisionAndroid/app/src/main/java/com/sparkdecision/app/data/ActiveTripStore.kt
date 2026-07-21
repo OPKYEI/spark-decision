@@ -25,6 +25,12 @@ data class ActiveTrip(
     val leftStoreAt: Long? = null,
     /** Drop-off arrival times, in order. Length grows as the user taps each drop-off button. */
     val dropOffMillis: List<Long> = emptyList(),
+    /**
+     * v4.1: destination area display name (e.g. "Canton"), selected by the driver at offer
+     * entry or trip start. At trip end, combined with odometer data to feed the measured
+     * return-distance cache. Null when unknown.
+     */
+    val destinationArea: String? = null,
 ) {
     /**
      * v3.19: actual delivery drop-off count. Spark's `stops` value includes the Walmart
@@ -56,6 +62,8 @@ class ActiveTripStore private constructor(context: Context) {
             putLong(KEY_START_TS, trip.startTimestamp)
             if (trip.odometerStart != null) putFloat(KEY_ODO_START, trip.odometerStart.toFloat())
             else remove(KEY_ODO_START)
+            if (trip.destinationArea != null) putString(KEY_DEST_AREA, trip.destinationArea)
+            else remove(KEY_DEST_AREA)
             remove(KEY_AT_STORE)
             remove(KEY_LEFT_STORE)
             remove(KEY_DROPOFFS)
@@ -161,6 +169,7 @@ class ActiveTripStore private constructor(context: Context) {
                 ?.split(',')
                 ?.mapNotNull { it.trim().toLongOrNull() }
                 ?: emptyList(),
+            destinationArea = prefs.getString(KEY_DEST_AREA, null)?.takeIf { it.isNotBlank() },
         )
     }
 
@@ -190,5 +199,6 @@ class ActiveTripStore private constructor(context: Context) {
         private const val KEY_AT_STORE = "at_store_ts"
         private const val KEY_LEFT_STORE = "left_store_ts"
         private const val KEY_DROPOFFS = "dropoff_ts_csv"
+        private const val KEY_DEST_AREA = "dest_area"
     }
 }
