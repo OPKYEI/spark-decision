@@ -4,11 +4,9 @@
     <!-- Heads-up notifications on Android 13+ require runtime permission. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
-    <!-- v4: persistent foreground service for active trip tracking.
-         v4.1: type is shortService — this is a trip tracker, not a data sync, and Android 14+
-         enforces type-appropriate FGS use. shortService needs no type-specific permission.
-         If trip phases ever use GPS, switch to "location" + FOREGROUND_SERVICE_LOCATION. -->
+    <!-- v4: persistent foreground service for active trip tracking. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
 
     <application
         android:allowBackup="true"
@@ -54,7 +52,7 @@
         <service
             android:name=".service.ActiveTripForegroundService"
             android:exported="false"
-            android:foregroundServiceType="shortService" />
+            android:foregroundServiceType="dataSync" />
 
         <!-- v4: receives phase-change actions from the active-trip persistent notification. -->
         <receiver

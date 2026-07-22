@@ -79,18 +79,6 @@ class ActiveTripForegroundService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
-    /**
-     * v4.1: FGS type is shortService (Android 14+ enforces type-appropriate use; this is a
-     * trip tracker, not a dataSync). shortService is time-boxed (~3 min), so when the system
-     * calls onTimeout we detach the notification instead of removing it — the trip UI stays
-     * in the shade and keeps updating via [update]'s plain notify() calls, which don't need
-     * the service to be alive.
-     */
-    override fun onTimeout(startId: Int) {
-        stopForeground(STOP_FOREGROUND_DETACH)
-        stopSelf()
-    }
-
     override fun onDestroy() {
         scope.cancel()
         super.onDestroy()

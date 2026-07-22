@@ -163,7 +163,7 @@ class TripsViewModel(app: Application) : AndroidViewModel(app) {
         )
         viewModelScope.launch(Dispatchers.IO) {
             dao.insert(trip)
-            if (destKey != null && destArea != null && measuredReturn != null) {
+            if (destKey != null && measuredReturn != null) {
                 AppDatabase.get(getApplication()).returnDistanceDao()
                     .foldMeasuredReturn(destKey, destArea, measuredReturn)
             }
