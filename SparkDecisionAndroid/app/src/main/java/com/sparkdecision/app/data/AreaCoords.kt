@@ -17,9 +17,6 @@ object AreaCoords {
             cached ?: parse(context).also { cached = it }
         }
 
-    fun displayNames(context: Context): List<String> =
-        load(context).values.map { it.displayName }.sorted()
-
     private fun parse(context: Context): Map<String, Area> = try {
         context.applicationContext.assets.open("area_coords.csv").bufferedReader().useLines { lines ->
             lines.drop(1)

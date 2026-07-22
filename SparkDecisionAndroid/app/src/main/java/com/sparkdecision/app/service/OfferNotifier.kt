@@ -123,6 +123,19 @@ object OfferNotifier {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 
+        val notifId = notificationIdFor(dedupKey)
+        val dismissIntent = Intent(context, NotificationActionReceiver::class.java).apply {
+            action = NotificationActionReceiver.ACTION_DISMISS
+            putExtra(NotificationActionReceiver.EXTRA_NOTIF_ID, notifId)
+            putExtra(NotificationActionReceiver.EXTRA_KEY, dedupKey)
+        }
+        val dismissPi = PendingIntent.getBroadcast(
+            context,
+            ("dismiss-$dedupKey").hashCode() and 0x7FFFFFFF,
+            dismissIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+
         val notif: Notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_notify)
             .setColor(decisionColor(score.decision))
@@ -135,6 +148,7 @@ object OfferNotifier {
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setAutoCancel(true)
             .setContentIntent(pi)
+            .addAction(0, "Got it", dismissPi)
             .setOnlyAlertOnce(false)
             // Safety net: auto-dismiss after 60s so the user never acts on a stale verdict.
             .setTimeoutAfter(NOTIFICATION_TIMEOUT_MS)
@@ -142,10 +156,14 @@ object OfferNotifier {
 
         val mgr = context.getSystemService(NotificationManager::class.java)
         try {
-            mgr.notify(notificationIdFor(dedupKey), notif)
+            mgr.notify(notifId, notif)
         } catch (_: SecurityException) {
             // POST_NOTIFICATIONS not granted yet — silently no-op.
         }
+    }
+
+    fun cancelForKey(context: Context, dedupKey: String) {
+        context.getSystemService(NotificationManager::class.java).cancel(notificationIdFor(dedupKey))
     }
 
     private fun notificationIdFor(dedupKey: String): Int =
