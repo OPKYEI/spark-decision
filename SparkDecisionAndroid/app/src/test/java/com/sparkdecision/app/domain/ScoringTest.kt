@@ -92,6 +92,75 @@ class ScoringTest {
     }
 
     @Test
+    fun maybeReasonCitesMaybeProfitPerHour() {
+        // Regression guard for b91cc15: MAYBE triggered by maybeProfitPerHour must cite that
+        // threshold in the reason string, not acceptProfitPerHour.
+        val tuned = settings.copy(acceptProfitPerHour = 18.0, maybeProfitPerHour = 12.0)
+        // Short high-pay Shopping offer: ~$17.79/hr profit — between maybePph=12 and acceptPph=18.
+        // realMiles = 5×2 = 10 (single drop-off symmetric), cost = 7.25, profit = 12.75,
+        // estimatedMinutes = 25 + 18 = 43, hours ≈ 0.717, pph ≈ 17.79.
+        val input = OfferInput(pay = 20.0, stops = 2, sparkMiles = 5.0, sparkMinutes = 25, orderType = "Shopping")
+        val m = input.metrics(tuned)
+        val result = scoreOffer(input, m, tuned)
+
+        assertTrue(m.profitPerHour >= tuned.maybeProfitPerHour, "test premise: pph above maybe-line, got ${m.profitPerHour}")
+        assertTrue(m.profitPerHour < tuned.acceptProfitPerHour, "test premise: pph below accept floor, got ${m.profitPerHour}")
+        // Result must be MAYBE (score can be < 4 or pph not clearing floor)
+        // Reason must cite $12 (maybe-line), not only $18 (accept floor)
+        assertTrue(
+            result.reason.contains("\$12") || result.reason.contains("12"),
+            "MAYBE reason must cite the maybe-line (12), not just the accept floor: ${result.reason}",
+        )
+    }
+
+    @Test
+    fun lightPackagesHalvesDropOffPenalty() {
+        // Without lightPackages: 7 drops → rawPenalty = min(7−2, 3) = 3 → penalty = 3
+        // With lightPackages: same rawPenalty = 3 → penalty = 3/2 = 1 (integer division)
+        val base = OfferInput(pay = 40.0, stops = 8, sparkMiles = 15.0, sparkMinutes = 60, orderType = "Shopping")
+        val light = base.copy(lightPackages = true)
+
+        val scoreNormal = scoreOffer(base, base.metrics(settings), settings)
+        val scoreLight = scoreOffer(light, light.metrics(settings), settings)
+
+        // With light packages the drop-off penalty contribution is halved, so the score is higher.
+        assertTrue(scoreLight.score > scoreNormal.score, "light packages should improve score (penalty halved)")
+        // The notes should mention the halving
+        assertTrue(
+            scoreLight.notes.any { it.contains("light packages", ignoreCase = true) },
+            "notes should mention light packages: ${scoreLight.notes}",
+        )
+    }
+
+    @Test
+    fun gasOnlyModeUsesGasCostOnlyProfit() {
+        // In gas-only mode, the decision should use profitPerHourGasOnly, which is higher
+        // than profitPerHour for the same offer (less cost deducted).
+        val input = OfferInput(pay = 25.0, stops = 3, sparkMiles = 15.0, sparkMinutes = 50, orderType = "Shopping")
+        val m = input.metrics(settings)
+
+        assertTrue(m.profitPerHourGasOnly > m.profitPerHour, "gas-only profit/hr must be higher than full-cost profit/hr")
+
+        val gasOnly = settings.copy(gasOnlyMode = true, maybeProfitPerHour = 20.0, acceptProfitPerHour = 25.0)
+        val standard = settings.copy(gasOnlyMode = false, maybeProfitPerHour = 20.0, acceptProfitPerHour = 25.0)
+
+        val resultGasOnly = scoreOffer(input, m, gasOnly)
+        val resultStandard = scoreOffer(input, m, standard)
+
+        // If the gas-only pph clears the maybe-line but full-cost doesn't, gas-only scores better
+        // (or at minimum reason strings differ). At these settings, full-cost may reject while
+        // gas-only may accept/maybe.
+        assertTrue(
+            resultGasOnly.score >= resultStandard.score,
+            "gas-only mode should score >= standard for same offer (lower cost baseline)",
+        )
+        assertTrue(
+            resultGasOnly.reason.contains("gas only", ignoreCase = true),
+            "reason must say 'gas only' when gasOnlyMode is on: ${resultGasOnly.reason}",
+        )
+    }
+
+    @Test
     fun reasonStringsInterpolateSuppliedThresholds() {
         val tuned = settings.copy(acceptProfitPerHour = 21.0, maybeProfitPerHour = 9.0)
 

@@ -216,6 +216,7 @@ fun BatchScreen(
                                 ocrStatus = r.ocrStatus,
                                 allocation = r.allocation,
                                 maxDropOffs = settings.maxDropOffs,
+                                gasOnlyMode = settings.gasOnlyMode,
                                 areaOptions = areaOptions,
                                 onChange = { newEntry -> viewModel.update(r.entry.id) { newEntry } },
                                 onToggleEdit = { viewModel.toggleExpanded(r.entry.id) },

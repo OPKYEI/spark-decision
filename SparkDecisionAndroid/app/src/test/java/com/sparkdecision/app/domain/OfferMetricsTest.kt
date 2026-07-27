@@ -1,5 +1,6 @@
 package com.sparkdecision.app.domain
 
+import com.sparkdecision.app.data.ActiveTrip
 import com.sparkdecision.app.data.AreaCoords
 import com.sparkdecision.app.data.ReturnDistance
 import com.sparkdecision.app.data.ReturnDistanceResolver
@@ -109,6 +110,56 @@ class OfferMetricsTest {
 
         // Without calibration data the symmetric path falls back to round-trip ×2.
         assertEquals(16.0, input.metrics(settings, Calibration.NONE).realMiles)
+    }
+
+    @Test
+    fun lightPackagesHalvesMinPerDropForUnknownType() {
+        // UNKNOWN type uses a plausibility floor: drive_time + drops * minPerDrop.
+        // With lightPackages, minPerDrop is halved, so estimatedMinutes should be lower.
+        val base = OfferInput(
+            pay = 30.0, stops = 11, sparkMiles = 20.0, sparkMinutes = 17,
+            orderType = "", // UNKNOWN
+            lightPackages = false,
+        )
+        val light = base.copy(lightPackages = true)
+
+        val mBase = base.metrics(settings)
+        val mLight = light.metrics(settings)
+
+        // Light packages → fewer per-drop minutes → plausibility floor lower → less estimated time
+        assertTrue(
+            mLight.estimatedMinutes < mBase.estimatedMinutes,
+            "light packages should reduce estimatedMinutes for UNKNOWN type. base=${mBase.estimatedMinutes}, light=${mLight.estimatedMinutes}",
+        )
+    }
+
+    @Test
+    fun profitPerHourGasOnlyUsesGasCostOnly() {
+        val input = OfferInput(
+            pay = 30.0, stops = 3, sparkMiles = 12.0, sparkMinutes = 45,
+            orderType = "Shopping",
+        )
+        val m = input.metrics(settings)
+
+        // profitPerHourGasOnly = cashAfterGas / hours; use the metrics object's own gasCost
+        // so we don't re-derive realMiles independently (which uses roundTrip, calibration, etc.)
+        val hours = m.estimatedMinutes / 60.0
+        val expected = m.cashAfterGas / hours
+        assertEquals(expected, m.profitPerHourGasOnly, 0.01)
+        // profitPerHourGasOnly > profitPerHour since gas cost < full vehicle cost
+        assertTrue(m.profitPerHourGasOnly > m.profitPerHour)
+    }
+
+    @Test
+    fun endsNearHomeDefaultIsFalse() {
+        // Regression guard: ActiveTrip.endsNearHome must default to false so existing trips
+        // (deserialized from SharedPrefs without the key) are not silently changed.
+        val trip = com.sparkdecision.app.data.ActiveTrip(
+            pay = 20.0, shownMiles = 10.0, shownMinutes = 40, stops = 3,
+            orderType = "Shopping", decisionScore = 3,
+            startTimestamp = 0L, odometerStart = null,
+        )
+        assertEquals(false, trip.endsNearHome)
     }
 
     @Test

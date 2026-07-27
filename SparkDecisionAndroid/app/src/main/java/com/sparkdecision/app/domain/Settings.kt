@@ -63,6 +63,16 @@ data class Settings(
     val backgroundAlertsEnabled: Boolean = false,
     val autoOpenSpark: Boolean = false,
 
+    // ── Gas-only mode ─────────────────────────────────────────────────────────────────────
+    /**
+     * When true, profitPerHour is computed from gas cost alone (pay − gas) / hours instead
+     * of full vehicle cost. Useful for drivers whose vehicle is paid off — the IRS-rate
+     * reserve overstates marginal cost on individual trips. Every label and reason string
+     * says "profit (gas only)" so it's never confused with accounting profit. The full-cost
+     * figure is still shown as a secondary number.
+     */
+    val gasOnlyMode: Boolean = false,
+
     // ── Vestigial (kept so SettingsStore keys don't break existing installs) ─────────────
     val autoAcceptEnabled: Boolean = false,
     val autoAcceptOneShot: Boolean = true,

@@ -212,7 +212,7 @@ class SparkAccessibilityService : AccessibilityService() {
                     lastCaptureAt = SystemClock.elapsedRealtime()
                 }
 
-                OfferNotifier.post(ctx, best.offer, best.metrics, best.score, bestKey, bestCaptureId, bumpChip)
+                OfferNotifier.post(ctx, best.offer, best.metrics, best.score, bestKey, bestCaptureId, bumpChip, settings.gasOnlyMode)
                 lastPostedDedupKey = bestKey
             }
         }

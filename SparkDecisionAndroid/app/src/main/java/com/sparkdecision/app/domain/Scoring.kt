@@ -31,21 +31,26 @@ fun scoreOffer(input: OfferInput, metrics: OfferMetrics, settings: Settings = Se
     val notes = mutableListOf<String>()
 
     // ── Profit per real hour (master metric) ──────────────────────────────────────────────
-    val pph = metrics.profitPerHour
+    // gasOnlyMode: score on gas-cost-only profit so a paid-off vehicle isn't penalised by
+    // the full IRS-rate reserve. Labels say "profit (gas only)" throughout.
+    val gasOnly = settings.gasOnlyMode
+    val profitLabel = if (gasOnly) "profit (gas only)" else "profit"
+    val pph = if (gasOnly) metrics.profitPerHourGasOnly else metrics.profitPerHour
+    val profit = if (gasOnly) metrics.cashAfterGas else metrics.conservativeProfit
+    val profitCostLabel = if (gasOnly) "after gas" else "after car costs"
     when {
-        pph >= 30 -> { score += 4; notes += "\$%.0f/hr profit — strong, well above your \$%.0f/hr floor (+4).".format(pph, settings.acceptProfitPerHour) }
-        pph >= settings.acceptProfitPerHour -> { score += 3; notes += "\$%.0f/hr profit — clears your \$%.0f/hr floor (+3).".format(pph, settings.acceptProfitPerHour) }
-        pph >= settings.maybeProfitPerHour -> { score += 1; notes += "\$%.0f/hr profit — between your \$%.0f maybe-line and \$%.0f floor (+1).".format(pph, settings.maybeProfitPerHour, settings.acceptProfitPerHour) }
-        pph < 6 -> { score -= 3; notes += "\$%.0f/hr profit — far below your \$%.0f/hr floor (−3).".format(pph, settings.acceptProfitPerHour) }
-        else -> { score -= 1; notes += "\$%.0f/hr profit — below your \$%.0f/hr floor (−1).".format(pph, settings.acceptProfitPerHour) }
+        pph >= 30 -> { score += 4; notes += "\$%.0f/hr $profitLabel — strong, well above your \$%.0f/hr floor (+4).".format(pph, settings.acceptProfitPerHour) }
+        pph >= settings.acceptProfitPerHour -> { score += 3; notes += "\$%.0f/hr $profitLabel — clears your \$%.0f/hr floor (+3).".format(pph, settings.acceptProfitPerHour) }
+        pph >= settings.maybeProfitPerHour -> { score += 1; notes += "\$%.0f/hr $profitLabel — between your \$%.0f maybe-line and \$%.0f floor (+1).".format(pph, settings.maybeProfitPerHour, settings.acceptProfitPerHour) }
+        pph < 6 -> { score -= 3; notes += "\$%.0f/hr $profitLabel — far below your \$%.0f/hr floor (−3).".format(pph, settings.acceptProfitPerHour) }
+        else -> { score -= 1; notes += "\$%.0f/hr $profitLabel — below your \$%.0f/hr floor (−1).".format(pph, settings.acceptProfitPerHour) }
     }
 
     // ── Absolute profit floor ─────────────────────────────────────────────────────────────
-    val profit = metrics.conservativeProfit
     when {
-        profit >= 20 -> { score += 2; notes += "\$%.0f profit after car costs (+2).".format(profit) }
-        profit >= settings.minAbsoluteProfitAccept -> { score += 1; notes += "\$%.0f profit after car costs — above your \$%.0f minimum (+1).".format(profit, settings.minAbsoluteProfitAccept) }
-        profit < 0 -> { score -= 3; notes += "Loses money after car costs (−3)." }
+        profit >= 20 -> { score += 2; notes += "\$%.0f $profitLabel $profitCostLabel (+2).".format(profit) }
+        profit >= settings.minAbsoluteProfitAccept -> { score += 1; notes += "\$%.0f $profitLabel $profitCostLabel — above your \$%.0f minimum (+1).".format(profit, settings.minAbsoluteProfitAccept) }
+        profit < 0 -> { score -= 3; notes += "Loses money $profitCostLabel (−3)." }
     }
 
     // ── $/mile — informational adjustment only (no longer a gate) ─────────────────────────
@@ -57,10 +62,13 @@ fun scoreOffer(input: OfferInput, metrics: OfferMetrics, settings: Settings = Se
 
     // ── Drop-off risk (capped — time cost already captured in estimatedMinutes) ───────────
     if (input.dropOffs > 2) {
-        val penalty = minOf(input.dropOffs - 2, settings.maxStopPenalty)
+        // lightPackages: single-bag handoffs are fast and low-risk — halve the penalty.
+        val rawPenalty = minOf(input.dropOffs - 2, settings.maxStopPenalty)
+        val penalty = if (input.lightPackages) rawPenalty / 2 else rawPenalty
         score -= penalty
-        val capNote = if (penalty == settings.maxStopPenalty) ", capped" else ""
-        notes += "${input.dropOffs} drop-offs (−$penalty risk$capNote)."
+        val capNote = if (rawPenalty == settings.maxStopPenalty) ", capped" else ""
+        val lightNote = if (input.lightPackages) ", halved (light packages)" else ""
+        notes += "${input.dropOffs} drop-offs (−$penalty risk$capNote$lightNote)."
     }
 
     // ── Order-type risk ───────────────────────────────────────────────────────────────────
@@ -74,19 +82,22 @@ fun scoreOffer(input: OfferInput, metrics: OfferMetrics, settings: Settings = Se
     }
 
     // ── Decision ──────────────────────────────────────────────────────────────────────────
+    val gasOnlySecondary = if (gasOnly)
+        " (full-cost: \$%.0f/hr)".format(metrics.profitPerHour)
+    else ""
     val (decision, explanation) = when {
         score >= 4 && pph >= settings.acceptProfitPerHour && profit >= settings.minAbsoluteProfitAccept ->
-            Decision.ACCEPT to "Strong offer: \$%.0f/hr profit (your floor: \$%.0f), \$%.0f after car costs over ~%d min real.".format(
+            Decision.ACCEPT to "Strong offer: \$%.0f/hr $profitLabel (your floor: \$%.0f)$gasOnlySecondary, \$%.0f $profitCostLabel over ~%d min real.".format(
                 pph, settings.acceptProfitPerHour, profit, metrics.estimatedMinutes)
         score >= 2 || pph >= settings.maybeProfitPerHour ->
-            Decision.MAYBE to "Borderline: \$%.0f/hr profit (your maybe-line: \$%.0f, floor: \$%.0f), \$%.0f after car costs — only take if pickup is quick.".format(
+            Decision.MAYBE to "Borderline: \$%.0f/hr $profitLabel (your maybe-line: \$%.0f, floor: \$%.0f)$gasOnlySecondary, \$%.0f $profitCostLabel — only take if pickup is quick.".format(
                 pph, settings.maybeProfitPerHour, settings.acceptProfitPerHour, profit)
         else ->
-            Decision.REJECT to "Reject: \$%.0f/hr profit vs your \$%.0f/hr floor. Decline actively.".format(
+            Decision.REJECT to "Reject: \$%.0f/hr $profitLabel vs your \$%.0f/hr floor$gasOnlySecondary. Decline actively.".format(
                 pph, settings.acceptProfitPerHour)
     }
 
-    val reason = buildReason(decision, pph, profit, metrics.estimatedMinutes, settings)
+    val reason = buildReason(decision, pph, profit, metrics.estimatedMinutes, settings, profitLabel, profitCostLabel)
 
     return ScoreResult(
         score = score,
@@ -115,23 +126,25 @@ private fun buildReason(
     profit: Double,
     estimatedMinutes: Int,
     settings: Settings,
+    profitLabel: String = "profit",
+    profitCostLabel: String = "after car costs",
 ): String = when (decision) {
     Decision.ACCEPT ->
-        "\$%.0f/hr profit (your floor: \$%.0f) · \$%.0f total over ~%d min real.".format(
+        "\$%.0f/hr $profitLabel (your floor: \$%.0f) · \$%.0f $profitCostLabel over ~%d min real.".format(
             pph, settings.acceptProfitPerHour, profit, estimatedMinutes)
     Decision.MAYBE -> when {
         pph >= settings.acceptProfitPerHour ->
-            "\$%.0f/hr profit clears your \$%.0f/hr floor, but risk flags cap it at MAYBE — check the notes.".format(
+            "\$%.0f/hr $profitLabel clears your \$%.0f/hr floor, but risk flags cap it at MAYBE — check the notes.".format(
                 pph, settings.acceptProfitPerHour)
         pph >= settings.maybeProfitPerHour ->
-            "\$%.0f/hr profit — between your \$%.0f maybe-line and \$%.0f floor. Bump candidate: decline and watch for a re-offer.".format(
+            "\$%.0f/hr $profitLabel — between your \$%.0f maybe-line and \$%.0f floor. Bump candidate: decline and watch for a re-offer.".format(
                 pph, settings.maybeProfitPerHour, settings.acceptProfitPerHour)
         else ->
-            "\$%.0f/hr profit is under your \$%.0f maybe-line, but other points keep it a MAYBE — check the notes.".format(
+            "\$%.0f/hr $profitLabel is under your \$%.0f maybe-line, but other points keep it a MAYBE — check the notes.".format(
                 pph, settings.maybeProfitPerHour)
     }
     Decision.REJECT ->
-        "\$%.0f/hr profit vs your \$%.0f/hr floor. Decline actively — don't let it time out.".format(
+        "\$%.0f/hr $profitLabel vs your \$%.0f/hr floor. Decline actively — don't let it time out.".format(
             pph, settings.acceptProfitPerHour)
     Decision.NEEDS_REVIEW -> "Needs review: fix missing fields."
 }

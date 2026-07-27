@@ -275,6 +275,18 @@ fun SettingsScreen(contentPadding: PaddingValues) {
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                ToggleRow(
+                    label = "Gas-only mode (paid-off vehicle)",
+                    on = settings.gasOnlyMode,
+                ) { commit { it.copy(gasOnlyMode = !it.gasOnlyMode) } }
+                if (settings.gasOnlyMode) {
+                    Text(
+                        "Profit/hr uses gas cost only — the full per-mile reserve is shown as a secondary number. " +
+                            "All labels say \"profit (gas only)\" so you can always tell which mode is active.",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
         }
 

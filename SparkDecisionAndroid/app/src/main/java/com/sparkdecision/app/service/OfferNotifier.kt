@@ -64,13 +64,15 @@ object OfferNotifier {
         dedupKey: String,
         captureId: Long,
         bumpChip: String? = null,
+        gasOnlyMode: Boolean = false,
     ) {
         ensureChannel(context)
 
         // v4.1 copy standard: every dollar figure carries a label saying what it measures.
         // Title leads with profit/hr — the decision metric — so the driver can decide from
-        // the heads-up alone. Gross $/hr is parenthesized and labeled "before costs".
-        val title = buildTitle(offer.pay, score.decision, metrics.profitPerHour)
+        // the heads-up alone. In gasOnlyMode, gas-only profit leads with a label.
+        val pphForTitle = if (gasOnlyMode) metrics.profitPerHourGasOnly else metrics.profitPerHour
+        val title = buildTitle(offer.pay, score.decision, pphForTitle, gasOnlyMode)
 
         // Miles line: forward + return shown separately, return labeled with its source.
         val returnLabel = if (metrics.returnSource == "default") "est." else "measured"
@@ -231,9 +233,10 @@ object OfferNotifier {
         }
     }
 
-    private fun buildTitle(pay: Double?, decision: Decision, profitPerHour: Double): String {
+    private fun buildTitle(pay: Double?, decision: Decision, profitPerHour: Double, gasOnly: Boolean = false): String {
         val payStr = pay?.let { Format.money(it) } ?: "--"
-        return "${decision.label()} · $payStr → \$%.0f/hr profit".format(profitPerHour)
+        val label = if (gasOnly) "profit (gas only)" else "profit"
+        return "${decision.label()} · $payStr → \$%.0f/hr $label".format(profitPerHour)
     }
 
     private fun Decision.label(): String = when (this) {

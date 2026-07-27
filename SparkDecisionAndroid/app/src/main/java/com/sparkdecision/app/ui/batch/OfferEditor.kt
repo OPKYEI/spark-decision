@@ -49,5 +49,6 @@ fun OfferEditor(
         ToggleRow("Round-trip miles (Spark × 2)", entry.roundTrip) { onChange(entry.copy(roundTrip = !entry.roundTrip)) }
         ToggleRow("Shopping order", entry.shopping) { onChange(entry.copy(shopping = !entry.shopping)) }
         ToggleRow("Apartment / confusing drop-off", entry.apartment) { onChange(entry.copy(apartment = !entry.apartment)) }
+        ToggleRow("Light packages (quick handoffs — halves drop-off time & penalty)", entry.lightPackages) { onChange(entry.copy(lightPackages = !entry.lightPackages)) }
     }
 }

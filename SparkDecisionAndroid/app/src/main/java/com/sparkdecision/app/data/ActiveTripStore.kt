@@ -31,6 +31,11 @@ data class ActiveTrip(
      * return-distance cache. Null when unknown.
      */
     val destinationArea: String? = null,
+    /**
+     * When true, the trip's return leg is not counted as a cost — the driver ended near home
+     * (or another convenient location) rather than driving back to the store.
+     */
+    val endsNearHome: Boolean = false,
 ) {
     /**
      * v3.19: actual delivery drop-off count. Spark's `stops` value includes the Walmart
@@ -64,6 +69,7 @@ class ActiveTripStore private constructor(context: Context) {
             else remove(KEY_ODO_START)
             if (trip.destinationArea != null) putString(KEY_DEST_AREA, trip.destinationArea)
             else remove(KEY_DEST_AREA)
+            putBoolean(KEY_ENDS_NEAR_HOME, trip.endsNearHome)
             remove(KEY_AT_STORE)
             remove(KEY_LEFT_STORE)
             remove(KEY_DROPOFFS)
@@ -170,6 +176,7 @@ class ActiveTripStore private constructor(context: Context) {
                 ?.mapNotNull { it.trim().toLongOrNull() }
                 ?: emptyList(),
             destinationArea = prefs.getString(KEY_DEST_AREA, null)?.takeIf { it.isNotBlank() },
+            endsNearHome = prefs.getBoolean(KEY_ENDS_NEAR_HOME, false),
         )
     }
 
@@ -200,5 +207,6 @@ class ActiveTripStore private constructor(context: Context) {
         private const val KEY_LEFT_STORE = "left_store_ts"
         private const val KEY_DROPOFFS = "dropoff_ts_csv"
         private const val KEY_DEST_AREA = "dest_area"
+        private const val KEY_ENDS_NEAR_HOME = "ends_near_home"
     }
 }

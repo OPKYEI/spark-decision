@@ -30,6 +30,12 @@ data class OfferMetrics(
     // ── v4 master metric ─────────────────────────────────────────────────────────────────
     /** (pay − vehicle cost) / (estimatedMinutes / 60). The real profit rate. */
     val profitPerHour: Double,
+    /**
+     * (pay − gas cost only) / (estimatedMinutes / 60). Used when [Settings.gasOnlyMode]
+     * is true — for drivers whose vehicle is paid off and whose marginal cost per trip is
+     * just fuel, not the full IRS-rate vehicle reserve.
+     */
+    val profitPerHourGasOnly: Double,
 
     // ── Allocation ───────────────────────────────────────────────────────────────────────
     val gasReserve: Double,
@@ -112,25 +118,28 @@ fun OfferInput.metrics(
             baseMinutes + returnMinutesNormal
         }
         OrderType.UNKNOWN -> {
-            // Plausibility floor: if card shows implausibly low minutes, use drive+drop estimate.
+            // lightPackages halves the per-drop time — quick handoffs don't take 3 min each.
+            val minPerDrop = if (lightPackages) settings.minPerDropOff / 2 else settings.minPerDropOff
             val plausibleForward = ((forwardMiles / settings.avgSpeedMph * 60) +
-                dropOffs * settings.minPerDropOff).toInt()
+                dropOffs * minPerDrop).toInt()
             maxOf(baseMinutes, plausibleForward) + returnMinutesNormal
         }
     }
     val estimatedMinutesBest = when (orderTypeEnum) {
         OrderType.SHOPPING, OrderType.CURBSIDE -> baseMinutes + returnMinutesBest
         OrderType.UNKNOWN -> {
+            val minPerDrop = if (lightPackages) settings.minPerDropOff / 2 else settings.minPerDropOff
             val plausibleForward = ((forwardMiles / settings.avgSpeedMph * 60) +
-                dropOffs * settings.minPerDropOff).toInt()
+                dropOffs * minPerDrop).toInt()
             maxOf(baseMinutes, plausibleForward) + returnMinutesBest
         }
     }
     val estimatedMinutesWorst = when (orderTypeEnum) {
         OrderType.SHOPPING, OrderType.CURBSIDE -> baseMinutes + returnMinutesWorst
         OrderType.UNKNOWN -> {
+            val minPerDrop = if (lightPackages) settings.minPerDropOff / 2 else settings.minPerDropOff
             val plausibleForward = ((forwardMiles / settings.avgSpeedMph * 60) +
-                dropOffs * settings.minPerDropOff).toInt()
+                dropOffs * minPerDrop).toInt()
             maxOf(baseMinutes, plausibleForward) + returnMinutesWorst
         }
     }
@@ -148,6 +157,7 @@ fun OfferInput.metrics(
     val carReserve = (totalVehicleReserve - gasCost).coerceAtLeast(0.0)
 
     val profitPerHour = if (hasMinutes && hours > 0) conservativeProfit / hours else 0.0
+    val profitPerHourGasOnly = if (hasMinutes && hours > 0 && hasMiles) (pay - gasCost) / hours else 0.0
 
     // Scenario variants — only meaningful when returnSource == "default"
     val vehicleCostBest = if (hasMiles) realMilesBest * settings.vehicleCostPerMile else 0.0
@@ -171,6 +181,7 @@ fun OfferInput.metrics(
         conservativeProfit = conservativeProfit,
         cashAfterGas = if (hasMiles) pay - gasCost else 0.0,
         profitPerHour = profitPerHour,
+        profitPerHourGasOnly = profitPerHourGasOnly,
         gasReserve = gasCost,
         totalVehicleReserve = totalVehicleReserve,
         carReserve = carReserve,

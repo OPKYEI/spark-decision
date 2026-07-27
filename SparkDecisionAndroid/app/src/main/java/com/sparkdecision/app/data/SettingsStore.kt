@@ -50,6 +50,8 @@ class SettingsStore(context: Context) {
             putBoolean(KEY_AUTOCAPTURE, next.autoCaptureEnabled)
             putBoolean(KEY_BG_ALERTS, next.backgroundAlertsEnabled)
             putBoolean(KEY_AUTO_OPEN, next.autoOpenSpark)
+            // Gas-only mode
+            putBoolean(KEY_GAS_ONLY, next.gasOnlyMode)
             // Vestigial
             putBoolean(KEY_AUTO_ACCEPT, next.autoAcceptEnabled)
             putBoolean(KEY_AUTO_ACCEPT_ONESHOT, next.autoAcceptOneShot)
@@ -92,6 +94,7 @@ class SettingsStore(context: Context) {
             vibrationCues = prefs.getBoolean(KEY_VIBRATION, d.vibrationCues),
             autoStartTripOnAccept = prefs.getBoolean(KEY_AUTO_TRIP, d.autoStartTripOnAccept),
             watchingPip = prefs.getBoolean(KEY_PIP, d.watchingPip),
+            gasOnlyMode = prefs.getBoolean(KEY_GAS_ONLY, d.gasOnlyMode),
         )
     }
 
@@ -130,5 +133,6 @@ class SettingsStore(context: Context) {
         private const val KEY_VIBRATION = "vibration_cues"
         private const val KEY_AUTO_TRIP = "auto_start_trip"
         private const val KEY_PIP = "watching_pip"
+        private const val KEY_GAS_ONLY = "gas_only_mode"
     }
 }

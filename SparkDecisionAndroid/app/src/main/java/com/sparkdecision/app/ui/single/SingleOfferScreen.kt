@@ -87,6 +87,7 @@ fun SingleOfferScreen(
     var roundTrip by remember(settings) { mutableStateOf(settings.defaultRoundTrip) }
     var shopping by remember { mutableStateOf(true) }
     var apartment by remember { mutableStateOf(false) }
+    var lightPackages by remember { mutableStateOf(false) }
 
     // v4.1 Section D3: optional destination area → resolved return leg (cache/geocode)
     // instead of the settings default guess.
@@ -117,6 +118,7 @@ fun SingleOfferScreen(
         roundTrip = roundTrip,
         resolvedReturnMiles = resolvedReturn?.miles,
         resolvedReturnSource = resolvedReturn?.source ?: "default",
+        lightPackages = lightPackages,
     )
     val metrics = input.metrics(settings, calibration)
     val result = scoreOffer(input, metrics, settings)
@@ -182,10 +184,21 @@ fun SingleOfferScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                // Profit/hr (the decision metric) leads; gross $/hr is secondary and labeled.
-                Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    MetricLabelValue("Profit / hr (after car costs)", Format.rateOrDash(metrics.profitPerHour, isValid), Modifier.weight(1f))
-                    MetricLabelValue("Profit after car costs", Format.moneyOrDash(metrics.conservativeProfit, isValid), Modifier.weight(1f))
+                // gasOnlyMode: gas-only profit/hr leads; full-cost shown as secondary.
+                if (settings.gasOnlyMode) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                        MetricLabelValue("Profit / hr (gas only)", Format.rateOrDash(metrics.profitPerHourGasOnly, isValid), Modifier.weight(1f))
+                        MetricLabelValue("Profit after gas", Format.moneyOrDash(metrics.cashAfterGas, isValid), Modifier.weight(1f))
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                        MetricLabelValue("Full-cost profit / hr", Format.rateOrDash(metrics.profitPerHour, isValid), Modifier.weight(1f))
+                        MetricLabelValue("Profit after car costs", Format.moneyOrDash(metrics.conservativeProfit, isValid), Modifier.weight(1f))
+                    }
+                } else {
+                    Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                        MetricLabelValue("Profit / hr (after car costs)", Format.rateOrDash(metrics.profitPerHour, isValid), Modifier.weight(1f))
+                        MetricLabelValue("Profit after car costs", Format.moneyOrDash(metrics.conservativeProfit, isValid), Modifier.weight(1f))
+                    }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                     MetricLabelValue("Gross / hr (before costs)", Format.rateOrDash(metrics.payPerHour, isValid), Modifier.weight(1f))
@@ -283,6 +296,7 @@ fun SingleOfferScreen(
                 ToggleRow("Round-trip miles (Spark × 2)", roundTrip) { roundTrip = !roundTrip }
                 ToggleRow("Shopping order", shopping) { shopping = !shopping }
                 ToggleRow("Apartment / stairs / confusing drop-off", apartment) { apartment = !apartment }
+                ToggleRow("Light packages (quick handoffs — halves drop-off time & penalty)", lightPackages) { lightPackages = !lightPackages }
                 DestinationAreaDropdown(
                     value = destinationArea,
                     options = areaOptions,

@@ -24,6 +24,8 @@ data class OfferEntry(
     val destinationArea: String = "",
     /** Toggled per-card to expand the inline editor on Ranked screen. */
     val expanded: Boolean = false,
+    /** Light packages — single-bag handoffs; halves per-drop time and drop-off penalty. */
+    val lightPackages: Boolean = false,
 ) {
     fun toInput(): OfferInput = OfferInput(
         pay = pay.toDoubleOrNull() ?: 0.0,
@@ -40,6 +42,7 @@ data class OfferEntry(
         },
         apartment = apartment,
         roundTrip = roundTrip,
+        lightPackages = lightPackages,
     )
 
     /** Identity tuple used to dedupe OCR results across multiple screenshots. */

@@ -27,8 +27,11 @@ import com.sparkdecision.app.data.ActiveTrip
 import com.sparkdecision.app.data.AppDatabase
 import com.sparkdecision.app.data.AreaCoords
 import com.sparkdecision.app.data.PendingOfferStart
+import com.sparkdecision.app.data.ReturnDistanceResolver
+import com.sparkdecision.app.data.SettingsStore
 import com.sparkdecision.app.ui.Format
 import com.sparkdecision.app.ui.components.DestinationAreaDropdown
+import com.sparkdecision.app.ui.components.ToggleRow
 
 /**
  * Dialog launched when the user taps a verdict notification. Pre-fills the offer details from
@@ -52,7 +55,9 @@ fun StartTripDialog(
     // v4.1 Section D4: optional destination area — lets trip-end odometer data feed the
     // measured return-distance cache.
     val ctx = LocalContext.current
+    val settings by SettingsStore.get(ctx).state.collectAsStateWithLifecycle()
     var destinationArea by remember { mutableStateOf("") }
+    var endsNearHome by remember { mutableStateOf(false) }
     val areaCoords = remember(ctx) { AreaCoords.load(ctx) }
     val returnCache by remember(ctx) {
         AppDatabase.get(ctx).returnDistanceDao().observeAll()
@@ -60,6 +65,9 @@ fun StartTripDialog(
     val areaOptions = remember(areaCoords, returnCache) {
         (areaCoords.values.map { it.displayName } + returnCache.map { it.displayName })
             .distinct().sorted()
+    }
+    val resolvedReturn = remember(destinationArea, returnCache, settings) {
+        ReturnDistanceResolver.resolveFromLoaded(destinationArea, returnCache, areaCoords, settings)
     }
 
     AlertDialog(
@@ -103,6 +111,18 @@ fun StartTripDialog(
                         options = areaOptions,
                         onSelect = { destinationArea = it },
                     )
+                    if (resolvedReturn != null) {
+                        Text(
+                            "Return leg: ~${"%.1f".format(resolvedReturn.miles)} mi (${resolvedReturn.source})",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    ToggleRow(
+                        label = "Ends near home (don't count return leg as cost)",
+                        on = endsNearHome,
+                        onToggle = { endsNearHome = !endsNearHome },
+                    )
                     error?.let {
                         Text(
                             it,
@@ -140,6 +160,7 @@ fun StartTripDialog(
                                 startTimestamp = System.currentTimeMillis(),
                                 odometerStart = odo,
                                 destinationArea = destinationArea.ifBlank { null },
+                                endsNearHome = endsNearHome,
                             )
                         )
                     }

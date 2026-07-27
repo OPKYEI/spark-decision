@@ -137,7 +137,9 @@ class TripsViewModel(app: Application) : AndroidViewModel(app) {
         val actualMiles = current.odometerStart
             ?.takeIf { odometerEnd >= it }
             ?.let { odometerEnd - it }
-        val measuredReturn = actualMiles
+        // endsNearHome: driver dropped off near home — the odometer delta captures that leg,
+        // but it isn't a "return to store" distance we want in the cache.
+        val measuredReturn = if (current.endsNearHome) null else actualMiles
             ?.let { it - current.shownMiles }
             ?.takeIf { it in 0.5..60.0 }
 

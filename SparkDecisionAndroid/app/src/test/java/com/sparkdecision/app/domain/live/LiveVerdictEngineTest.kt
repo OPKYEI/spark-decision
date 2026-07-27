@@ -181,6 +181,7 @@ class LiveVerdictEngineTest {
             conservativeVehicleCost = 0.0, conservativeProfit = pay,
             cashAfterGas = pay,
             profitPerHour = pay / (minutes / 60.0),
+            profitPerHourGasOnly = pay / (minutes / 60.0),
             gasReserve = 0.0, totalVehicleReserve = 0.0, carReserve = 0.0,
             hasFullRoute = true,
             profitPerHourBest = pay / (minutes / 60.0),

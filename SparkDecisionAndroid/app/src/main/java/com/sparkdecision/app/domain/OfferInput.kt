@@ -25,6 +25,13 @@ data class OfferInput(
     val resolvedReturnMiles: Double? = null,
     /** Source label for the resolved return distance — shown in UI as "measured" / "est." */
     val resolvedReturnSource: String = "default",
+    /**
+     * Light-package flag. When true every drop-off is a quick handoff (single bag, under
+     * 2 min). Halves the per-drop time in the UNKNOWN-type plausibility floor and halves
+     * the drop-off risk penalty in scoring. The fatigue-limit warning chip is unchanged —
+     * that's about tiredness, not per-stop speed.
+     */
+    val lightPackages: Boolean = false,
 ) {
     val orderTypeEnum: OrderType get() = orderType.toOrderType()
 

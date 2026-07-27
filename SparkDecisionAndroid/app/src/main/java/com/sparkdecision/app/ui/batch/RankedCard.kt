@@ -61,6 +61,7 @@ fun RankedCard(
     ocrStatus: OcrStatus,
     allocation: Allocation,
     maxDropOffs: Int = 12,
+    gasOnlyMode: Boolean = false,
     areaOptions: List<String> = emptyList(),
     onChange: (OfferEntry) -> Unit,
     onToggleEdit: () -> Unit,
@@ -149,19 +150,46 @@ fun RankedCard(
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
-            // 2x2 metric grid — dashes when invalid. Profit/hr (the decision metric) leads;
-            // gross $/hr is secondary and explicitly labeled "before costs".
-            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                MetricLabelValue(
-                    "Profit / hr (after car costs)",
-                    Format.rateOrDash(metrics.profitPerHour, validity.isValid),
-                    Modifier.weight(1f),
-                )
-                MetricLabelValue(
-                    "Profit after car costs",
-                    Format.moneyOrDash(metrics.conservativeProfit, validity.isValid),
-                    Modifier.weight(1f),
-                )
+            // 2x2 metric grid — dashes when invalid. In gasOnlyMode, gas-only profit leads
+            // and full-cost is shown below as reference. In standard mode, full-cost leads.
+            if (gasOnlyMode) {
+                Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    MetricLabelValue(
+                        "Profit / hr (gas only)",
+                        Format.rateOrDash(metrics.profitPerHourGasOnly, validity.isValid),
+                        Modifier.weight(1f),
+                    )
+                    MetricLabelValue(
+                        "Profit after gas",
+                        Format.moneyOrDash(metrics.cashAfterGas, validity.isValid),
+                        Modifier.weight(1f),
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    MetricLabelValue(
+                        "Full-cost profit / hr",
+                        Format.rateOrDash(metrics.profitPerHour, validity.isValid),
+                        Modifier.weight(1f),
+                    )
+                    MetricLabelValue(
+                        "Profit after car costs",
+                        Format.moneyOrDash(metrics.conservativeProfit, validity.isValid),
+                        Modifier.weight(1f),
+                    )
+                }
+            } else {
+                Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    MetricLabelValue(
+                        "Profit / hr (after car costs)",
+                        Format.rateOrDash(metrics.profitPerHour, validity.isValid),
+                        Modifier.weight(1f),
+                    )
+                    MetricLabelValue(
+                        "Profit after car costs",
+                        Format.moneyOrDash(metrics.conservativeProfit, validity.isValid),
+                        Modifier.weight(1f),
+                    )
+                }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 MetricLabelValue(
