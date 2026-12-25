@@ -86,6 +86,6 @@ class CalibrationCalculatorTest {
     @Test
     fun belowMinTripsReturnsNone() {
         val trips = List(Calibration.MIN_TRIPS - 1) { trip(milesRatio = 1.5, minuteDelta = 5) }
-        assertEquals(Calibration.NONE, CalibrationCalculator.from(trips))
+        assertEquals(false, CalibrationCalculator.from(trips).hasData) // the return share alone may be learned
     }
 }
