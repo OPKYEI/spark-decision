@@ -13,8 +13,13 @@ android {
         applicationId 'com.sparkdecision.app'
         minSdk 24
         targetSdk 35
-        versionCode 53
-        versionName '4.3'
+        versionCode 54
+        versionName '5.0-beta'
+    }
+
+    buildTypes {
+        // Beta only: installs beside the stable app instead of replacing it. Remove on release.
+        debug { applicationIdSuffix '.beta' }
     }
 
     buildFeatures {

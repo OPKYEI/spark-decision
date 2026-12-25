@@ -7,6 +7,13 @@ import android.util.Log
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import com.sparkdecision.app.data.ActiveTripStore
+import com.sparkdecision.app.domain.live.UiNode
+import com.sparkdecision.app.domain.live.OfferScanner
+import com.sparkdecision.app.domain.live.OfferBoard
+import com.sparkdecision.app.domain.acceptAtPay
+import com.sparkdecision.app.domain.Decision
+import com.sparkdecision.app.data.ResolvedReturn
+import com.sparkdecision.app.data.AreaCoords
 import com.sparkdecision.app.data.AppDatabase
 import com.sparkdecision.app.data.CalibrationStore
 import com.sparkdecision.app.data.CapturedOffer
@@ -22,7 +29,10 @@ import com.sparkdecision.app.domain.live.RankedLiveOffer
 import com.sparkdecision.app.domain.metrics
 import com.sparkdecision.app.domain.scoreOffer
 import com.sparkdecision.app.ocr.ParsedOffer
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
@@ -32,7 +42,6 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
-import kotlin.math.roundToInt
 
 /**
  * Read-only accessibility service. Parses Spark's offer screen, scores each offer,
@@ -50,14 +59,21 @@ import kotlin.math.roundToInt
  *   - Node tree diagnostic: long-press version string in Settings → arms dump flag →
  *     next offer screen writes the full tree to a file for Section 0 analysis.
  */
+@OptIn(ExperimentalCoroutinesApi::class)
 class SparkAccessibilityService : AccessibilityService() {
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    // One thread: the engine, board and capture map below are not thread-safe.
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default.limitedParallelism(1))
+    private val board = OfferBoard()
+    /** Offer signature → (capture row id, inserted at), so each offer is stored once. */
+    private val captured = mutableMapOf<String, Pair<Long, Long>>()
+    private val scanQueued = AtomicBoolean(false)
+    private var shown: List<Pair<RankedLiveOffer, Long>> = emptyList()
+    private var tapped: Pair<ParsedOffer, Long>? = null
+    private var lastAutoDumpAt = 0L
     private val returnResolver by lazy { ReturnDistanceResolver(this) }
     private val engine = LiveVerdictEngine()
-    @Volatile private var lastParseAt = 0L
     @Volatile private var lastCaptureAt = 0L
-    @Volatile private var lastPostedDedupKey: String? = null
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -71,52 +87,93 @@ class SparkAccessibilityService : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event == null) return
-        when (event.eventType) {
-            AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED,
-            AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED -> { /* parse below */ }
-            else -> return
-        }
-
-        val now = SystemClock.elapsedRealtime()
-        if (now - lastParseAt < DEBOUNCE_MS) return
-
         val pkg = event.packageName?.toString().orEmpty()
-        if (pkg == packageName) return
         if (!isSparkPackage(pkg)) return
 
-        val root = rootInActiveWindow ?: return
-        val rootPkg = root.packageName?.toString().orEmpty()
-        if (!isSparkPackage(rootPkg)) return
+        if (event.eventType == AccessibilityEvent.TYPE_VIEW_CLICKED) rememberTappedOffer(event.source)
 
+        // Trailing debounce: every burst of events ends in a scan of the finished screen.
+        // (The old leading-edge debounce dropped the last update, often the remaining cards.)
+        if (!scanQueued.compareAndSet(false, true)) return
         scope.launch {
+            delay(DEBOUNCE_MS)
+            scanQueued.set(false)
             try {
-                if (nodeDumpArmed.compareAndSet(true, false)) {
-                    dumpNodeTree(root, "armed_dump")
-                }
-
-                val ctx = applicationContext
-                val settings = SettingsStore.get(ctx).current()
-                if (!settings.autoCaptureEnabled) return@launch
-
-                lastParseAt = SystemClock.elapsedRealtime()
-
-                val offers = OfferAccessibilityParser.parse(root)
-                if (offers.isNotEmpty()) {
-                    processVisibleOffers(offers, settings, ctx)
-                } else {
-                    maybeAutoFlagAcceptedFromPostAcceptScreen(ctx, root)
-                    val cmd = engine.onVisibleOffers(emptyList())
-                    if (cmd is LiveVerdictCommand.Cancel) {
-                        lastPostedDedupKey?.let { OfferNotifier.cancelForKey(ctx, it) }
-                    }
-                }
+                scanScreen()
+            } catch (t: CancellationException) {
+                throw t
             } catch (t: Throwable) {
                 Log.w(TAG, "Parse failed", t)
             }
         }
     }
 
-    private suspend fun processVisibleOffers(
+    /** Roots of every Spark window, including pop-ups such as targeted offers. */
+    private fun sparkRoots(): List<AccessibilityNodeInfo> {
+        val roots = windows.orEmpty().mapNotNull { it.root }.toMutableList()
+        rootInActiveWindow?.let { active -> if (roots.none { it.windowId == active.windowId }) roots += active }
+        return roots.filter { isSparkPackage(it.packageName?.toString().orEmpty()) }
+    }
+
+    private suspend fun scanScreen() {
+        val roots = sparkRoots()
+        if (roots.isEmpty()) return
+
+        if (nodeDumpArmed.compareAndSet(true, false)) dumpNodeTree(roots.first(), "armed_dump")
+
+        val ctx = applicationContext
+        val settings = SettingsStore.get(ctx).current()
+        if (!settings.autoCaptureEnabled) return
+
+        val screen = UiNode(children = roots.map { snapshot(it) })
+        val areas = AreaCoords.load(ctx).values.map { it.displayName }
+        val visible = OfferScanner.scan(screen, areas)
+        if (visible.isNotEmpty()) {
+            processOffers(board.update(visible), settings, ctx)
+            return
+        }
+
+        maybeAutoDump(roots.first(), screen)
+        if (handleAccepted(ctx, screen)) return
+        if (engine.onVisibleOffers(emptyList()) is LiveVerdictCommand.Cancel) {
+            OfferNotifier.cancelVerdict(ctx)
+            board.clear()
+        }
+    }
+
+    private fun snapshot(node: AccessibilityNodeInfo, depth: Int = 0): UiNode = UiNode(
+        text = node.text?.toString().orEmpty(),
+        desc = node.contentDescription?.toString().orEmpty(),
+        children = if (depth >= MAX_DEPTH) emptyList() else
+            (0 until node.childCount).mapNotNull { i -> node.getChild(i)?.let { snapshot(it, depth + 1) } },
+    )
+
+    /** Which card's Accept button was pressed, if Spark reports the click. */
+    private fun rememberTappedOffer(source: AccessibilityNodeInfo?) {
+        var node = source ?: return
+        if (!OfferScanner.hasAcceptButton(snapshot(node))) return
+        repeat(8) {
+            val offers = OfferScanner.scan(snapshot(node))
+            if (offers.size == 1) {
+                val offer = offers.first()
+                scope.launch { tapped = offer to System.currentTimeMillis() }
+                return
+            }
+            if (offers.size > 1) return
+            node = node.parent ?: return
+        }
+    }
+
+    /** A screen we could not read is the evidence needed to fix it, so keep a copy. */
+    private fun maybeAutoDump(root: AccessibilityNodeInfo, screen: UiNode) {
+        val now = System.currentTimeMillis()
+        if (now - lastAutoDumpAt < AUTO_DUMP_GAP_MS) return
+        if (!OfferScanner.looksLikeOfferScreen(screen) || !OfferScanner.hasAcceptButton(screen)) return
+        lastAutoDumpAt = now
+        dumpNodeTree(root, "unread_offer")
+    }
+
+    private suspend fun processOffers(
         offers: List<ParsedOffer>,
         settings: Settings,
         ctx: Context,
@@ -134,149 +191,124 @@ class SparkAccessibilityService : AccessibilityService() {
                 val resolvedReturn = runCatching {
                     returnResolver.resolve(offer.destinationArea, settings)
                 }.getOrNull()
-                val input = OfferInput(
-                    pay = offer.pay ?: 0.0,
-                    stops = offer.stops ?: 1,
-                    sparkMiles = offer.miles ?: 0.0,
-                    sparkMinutes = offer.minutes ?: 0,
-                    extraMinutes = 0,
-                    orderType = offer.orderType.orEmpty(),
-                    apartment = offer.rawText.contains("Apartment", ignoreCase = true),
-                    roundTrip = settings.defaultRoundTrip,
-                    resolvedReturnMiles = resolvedReturn?.miles,
-                    resolvedReturnSource = resolvedReturn?.source ?: "default",
-                )
+                val input = inputFor(offer, settings, resolvedReturn)
                 val offerMetrics = input.metrics(settings, calibration)
-                val score = scoreOffer(input, offerMetrics, settings)
-                RankedLiveOffer(offer, offerMetrics, score)
+                RankedLiveOffer(offer, offerMetrics, scoreOffer(input, offerMetrics, settings))
             }
+            .sortedWith(
+                compareBy<RankedLiveOffer> { it.score.decision.ordinal }
+                    .thenByDescending { if (settings.gasOnlyMode) it.metrics.profitPerHourGasOnly else it.metrics.profitPerHour },
+            )
 
-        when (val cmd = engine.onVisibleOffers(ranked)) {
-            is LiveVerdictCommand.Keep -> return
-            is LiveVerdictCommand.Cancel -> {
-                lastPostedDedupKey?.let { OfferNotifier.cancelForKey(ctx, it) }
-                return
+        val cmd = engine.onVisibleOffers(ranked)
+        if (cmd !is LiveVerdictCommand.PostOrUpdate) {
+            if (cmd is LiveVerdictCommand.Cancel) OfferNotifier.cancelVerdict(ctx)
+            return
+        }
+        val best = cmd.ranked.first()
+        val bestKey = best.signature
+        // "Got it" on a previous verdict silences this exact offer for 5 minutes
+        if (SnoozeStore(ctx).isActive(bestKey)) return
+
+        val dao = AppDatabase.get(ctx).capturedOfferDao()
+        // Query BEFORE inserting so the current offer isn't matched against itself
+        val bumpChip = runCatching {
+            val history = dao.findRouteHistory(
+                miles = best.offer.miles ?: 0.0,
+                stops = best.offer.stops ?: 1,
+                orderType = best.offer.orderType.orEmpty(),
+                since = System.currentTimeMillis() - BUMP_LOOKBACK_MS,
+            )
+            BumpDetector.chip(best.offer.pay ?: 0.0, history.map { it.pay })
+        }.getOrNull()
+
+        val now = System.currentTimeMillis()
+        captured.values.removeAll { now - it.second > CAPTURE_REPEAT_MS }
+        var hasNewOffer = false
+        val rows = cmd.ranked.map { r ->
+            val id = captured[r.signature]?.first ?: run {
+                hasNewOffer = true
+                runCatching { dao.insert(captureOf(r, now)) }.getOrDefault(0L)
+                    .also { captured[r.signature] = it to now }
             }
-            is LiveVerdictCommand.PostOrUpdate -> {
-                val best = cmd.ranked.maxByOrNull { it.score.score } ?: return
-                val bestKey = dedupKey(
-                    best.offer.pay ?: 0.0,
-                    best.offer.miles ?: 0.0,
-                    best.offer.stops ?: 1,
-                    best.offer.orderType,
-                )
+            r to id
+        }
+        shown = rows
+        lastCaptureAt = SystemClock.elapsedRealtime()
 
-                // "Got it" on a previous verdict silences this exact offer for 5 minutes
-                if (SnoozeStore(ctx).isActive(bestKey)) return
-
-                val dao = AppDatabase.get(ctx).capturedOfferDao()
-
-                // Bump chip: query BEFORE inserting so the current offer isn't self-matched
-                val bumpChip = runCatching {
-                    val history = dao.findRouteHistory(
-                        miles = best.offer.miles ?: 0.0,
-                        stops = best.offer.stops ?: 1,
-                        orderType = best.offer.orderType.orEmpty(),
-                        since = System.currentTimeMillis() - BUMP_LOOKBACK_MS,
-                    )
-                    BumpDetector.chip(best.offer.pay ?: 0.0, history.map { it.pay })
-                }.getOrNull()
-
-                // Capture write — engine-gated: same screen within 90 s skips re-insert
-                var bestCaptureId = 0L
-                if (cmd.captureThisScreen) {
-                    val now = System.currentTimeMillis()
-                    cmd.ranked.forEach { r ->
-                        val id = runCatching {
-                            dao.insert(
-                                CapturedOffer(
-                                    capturedAt = now,
-                                    pay = r.offer.pay ?: 0.0,
-                                    stops = r.offer.stops ?: 1,
-                                    sparkMiles = r.offer.miles ?: 0.0,
-                                    sparkMinutes = r.offer.minutes ?: 0,
-                                    orderType = r.offer.orderType.orEmpty(),
-                                    apartment = r.offer.rawText.contains("Apartment", ignoreCase = true),
-                                    rawText = r.offer.rawText,
-                                    decisionRaw = r.score.decision.name,
-                                    score = r.score.score,
-                                    payPerMile = r.metrics.payPerMile,
-                                    payPerHour = r.metrics.payPerHour,
-                                    cashAfterGas = r.metrics.cashAfterGas,
-                                    profitAfterVehicleCost = r.metrics.conservativeProfit,
-                                )
-                            )
-                        }.getOrDefault(0L)
-                        if (r === best) bestCaptureId = id
-                    }
-                    lastCaptureAt = SystemClock.elapsedRealtime()
-                }
-
-                OfferNotifier.post(ctx, best.offer, best.metrics, best.score, bestKey, bestCaptureId, bumpChip, settings.gasOnlyMode)
-                lastPostedDedupKey = bestKey
+                val targets = cmd.ranked.map { r ->
+            if (r.score.decision == Decision.ACCEPT) null else {
+                val resolved = runCatching { returnResolver.resolve(r.offer.destinationArea, settings) }.getOrNull()
+                acceptAtPay(inputFor(r.offer, settings, resolved), settings, calibration)
             }
         }
+
+        OfferNotifier.post(
+            ctx, cmd.ranked, targets, bestKey, rows.first().second, bumpChip,
+            gasOnlyMode = settings.gasOnlyMode, alert = hasNewOffer,
+        )
     }
 
-    private suspend fun maybeAutoFlagAcceptedFromPostAcceptScreen(
-        ctx: Context,
-        root: AccessibilityNodeInfo,
-    ) {
+    private fun inputFor(offer: ParsedOffer, settings: Settings, resolved: ResolvedReturn?) = OfferInput(
+        pay = offer.pay ?: 0.0,
+        stops = offer.stops ?: 1,
+        sparkMiles = offer.miles ?: 0.0,
+        sparkMinutes = offer.minutes ?: 0,
+        extraMinutes = 0,
+        orderType = offer.orderType.orEmpty(),
+        apartment = offer.rawText.contains("Apartment", ignoreCase = true),
+        roundTrip = settings.defaultRoundTrip,
+        resolvedReturnMiles = resolved?.miles,
+        resolvedReturnSource = resolved?.source ?: "default",
+    )
+
+    private fun captureOf(r: RankedLiveOffer, now: Long) = CapturedOffer(
+        capturedAt = now,
+        pay = r.offer.pay ?: 0.0,
+        stops = r.offer.stops ?: 1,
+        sparkMiles = r.offer.miles ?: 0.0,
+        sparkMinutes = r.offer.minutes ?: 0,
+        orderType = r.offer.orderType.orEmpty(),
+        apartment = r.offer.rawText.contains("Apartment", ignoreCase = true),
+        rawText = r.offer.rawText,
+        decisionRaw = r.score.decision.name,
+        score = r.score.score,
+        payPerMile = r.metrics.payPerMile,
+        payPerHour = r.metrics.payPerHour,
+        cashAfterGas = r.metrics.cashAfterGas,
+        profitAfterVehicleCost = r.metrics.conservativeProfit,
+    )
+
+    /**
+     * Post-accept screen handling. Only flags a capture as accepted when we know which one it
+     * was (tapped card, or the only offer); before, a random one of several could be flagged.
+     */
+    private suspend fun handleAccepted(ctx: Context, screen: UiNode): Boolean {
         val now = SystemClock.elapsedRealtime()
-        if (lastCaptureAt == 0L || now - lastCaptureAt > ACCEPT_DETECT_GATE_MS) return
-        try {
-            if (!looksLikePostAcceptScreen(root)) return
-            val dao = AppDatabase.get(ctx).capturedOfferDao()
-            val sinceMs = System.currentTimeMillis() - ACCEPT_DETECT_LOOKBACK_MS
-            val updated = dao.markLatestAccepted(sinceMs)
-            if (updated > 0) {
-                Log.d(TAG, "auto-flagged latest capture accepted (post-accept screen)")
-                lastCaptureAt = 0L
-                // User has accepted — cancel the live verdict notification immediately
-                val cancelCmd = engine.onUserAcceptedOrRejected()
-                Log.d(TAG, "engine cancel: ${cancelCmd.reason}")
-                lastPostedDedupKey?.let { OfferNotifier.cancelForKey(ctx, it) }
-                lastPostedDedupKey = null
+        if (lastCaptureAt == 0L || now - lastCaptureAt > ACCEPT_DETECT_GATE_MS) return false
+        val text = screen.allText().lowercase()
+        if (OfferScanner.hasAcceptButton(screen) || POST_ACCEPT_SIGNALS.none { it in text }) return false
 
-                val activeStore = ActiveTripStore.get(ctx)
-                if (activeStore.state.value == null) {
-                    val capture = dao.findLatestAccepted(sinceMs)
-                    if (capture != null) {
-                        OfferNotifier.postTripReminder(ctx, capture)
-                        Log.d(TAG, "posted trip-start reminder for capture id=${capture.id}")
-                    }
-                }
-            }
-        } catch (t: Throwable) {
-            Log.w(TAG, "post-accept detect failed (non-fatal)", t)
+        val tap = tapped?.takeIf { System.currentTimeMillis() - it.second < ACCEPT_DETECT_GATE_MS }?.first
+        val known = if (tap != null) {
+            shown.firstOrNull { it.first.offer.pay == tap.pay && it.first.offer.miles == tap.miles }
+        } else {
+            shown.singleOrNull()
         }
-    }
+        val remind = known ?: shown.firstOrNull()
 
-    private fun looksLikePostAcceptScreen(root: AccessibilityNodeInfo): Boolean {
-        var found = false
-        var sawAccept = false
-        walkTextShortCircuit(root, depthLeft = 10) { text: String ->
-            val lower = text.lowercase()
-            if (lower.contains("accept")) { sawAccept = true; return@walkTextShortCircuit true }
-            if (POST_ACCEPT_SIGNALS.any { lower.contains(it) }) { found = true; return@walkTextShortCircuit true }
-            false
-        }
-        return found && !sawAccept
-    }
+        lastCaptureAt = 0L
+        engine.onUserAcceptedOrRejected()
+        OfferNotifier.cancelVerdict(ctx)
+        board.clear()
+        tapped = null
 
-    private fun walkTextShortCircuit(
-        node: AccessibilityNodeInfo?,
-        depthLeft: Int,
-        onText: (String) -> Boolean,
-    ): Boolean {
-        if (node == null || depthLeft < 0) return false
-        node.text?.toString()?.takeIf { it.isNotBlank() }?.let { if (onText(it)) return true }
-        node.contentDescription?.toString()?.takeIf { it.isNotBlank() }?.let { if (onText(it)) return true }
-        for (i in 0 until node.childCount) {
-            val child = node.getChild(i) ?: continue
-            if (walkTextShortCircuit(child, depthLeft - 1, onText)) return true
+        val dao = AppDatabase.get(ctx).capturedOfferDao()
+        if (known != null) runCatching { dao.markAcceptedById(known.second) }
+        if (remind != null && ActiveTripStore.get(ctx).state.value == null) {
+            OfferNotifier.postTripReminder(ctx, captureOf(remind.first, System.currentTimeMillis()).copy(id = remind.second))
         }
-        return false
+        return true
     }
 
     // ── Section 0: node tree diagnostic ──────────────────────────────────────────────────
@@ -294,6 +326,8 @@ class SparkAccessibilityService : AccessibilityService() {
             val f = File(dir, "node_dump_${stamp}.txt")
             f.writeText(output)
             lastDumpFile = f
+            // Screen text can include addresses, so keep only the newest few, on the phone.
+            dir.listFiles()?.sortedByDescending { it.lastModified() }?.drop(5)?.forEach { it.delete() }
             Log.d(TAG, "Node tree written to ${f.absolutePath}")
         } catch (e: Exception) {
             Log.w(TAG, "Failed to write node dump file", e)
@@ -319,25 +353,8 @@ class SparkAccessibilityService : AccessibilityService() {
     }
 
     private fun isSparkPackage(pkg: String): Boolean =
-        pkg.contains("spark", ignoreCase = true) ||
-            pkg.contains("walmart", ignoreCase = true)
-
-    private fun dedupKey(pay: Double, miles: Double, stops: Int, orderType: String?): String {
-        val payCents = (pay * 100).roundToInt()
-        val milesWhole = miles.roundToInt()
-        val type = normalizeOrderType(orderType)
-        return "$payCents|$milesWhole|$stops|$type"
-    }
-
-    private fun normalizeOrderType(orderType: String?): String {
-        val t = (orderType ?: "").trim().lowercase()
-        return when {
-            t.contains("shopping") || t == "express" -> "shopping"
-            t.contains("curbside") -> "curbside"
-            t.isBlank() || t == "delivery" -> "delivery"
-            else -> t
-        }
-    }
+        !pkg.startsWith("com.sparkdecision") &&
+            (pkg.contains("spark", ignoreCase = true) || pkg.contains("walmart", ignoreCase = true))
 
     override fun onInterrupt() {}
 
@@ -349,11 +366,11 @@ class SparkAccessibilityService : AccessibilityService() {
 
     companion object {
         private const val TAG = "SparkA11yService"
-        // 500 ms on Pi ARM (was 350 ms) — gives the CPU more breathing room between parses
-        // without meaningfully delaying offer detection on a human timescale.
-        private const val DEBOUNCE_MS = 500L
+        private const val DEBOUNCE_MS = 300L
+        private const val MAX_DEPTH = 40
+        private const val CAPTURE_REPEAT_MS = 90_000L
+        private const val AUTO_DUMP_GAP_MS = 10L * 60_000L
         private const val ACCEPT_DETECT_GATE_MS = 5L * 60_000L
-        private const val ACCEPT_DETECT_LOOKBACK_MS = 5L * 60_000L
         private const val BUMP_LOOKBACK_MS = 7L * 24 * 60 * 60_000L
 
         val nodeDumpArmed = AtomicBoolean(false)

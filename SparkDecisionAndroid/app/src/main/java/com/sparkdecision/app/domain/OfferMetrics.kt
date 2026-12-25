@@ -80,35 +80,34 @@ fun OfferInput.metrics(
     val hasMinutes = sparkMinutes > 0
 
     // ── Return leg ───────────────────────────────────────────────────────────────────────
+    // One return distance drives BOTH miles and minutes. (Before v5 a 1-drop offer counted a
+    // full symmetric drive back in miles but only the flat 10 mi in time, inflating $/hr.)
+    val singleDrop = dropOffs <= 1
+    val calibratedReturn = if (singleDrop && calibration.hasData)
+        sparkMiles * (calibration.milesMultiplier - 1.0).coerceAtLeast(0.0) else null
     val returnMilesNormal: Double
     val returnSource: String
-    if (resolvedReturnMiles != null) {
-        returnMilesNormal = resolvedReturnMiles
-        returnSource = resolvedReturnSource
-    } else {
-        returnMilesNormal = settings.returnMilesNormal
-        returnSource = "default"
+    when {
+        !roundTrip -> { returnMilesNormal = 0.0; returnSource = "none" }
+        resolvedReturnMiles != null -> { returnMilesNormal = resolvedReturnMiles; returnSource = resolvedReturnSource }
+        calibratedReturn != null -> { returnMilesNormal = calibratedReturn; returnSource = "calibrated" }
+        singleDrop -> { returnMilesNormal = sparkMiles; returnSource = "default" }
+        else -> { returnMilesNormal = settings.returnMilesNormal; returnSource = "default" }
     }
-    val returnMilesBest = if (resolvedReturnMiles != null) resolvedReturnMiles else settings.returnMilesBest
-    val returnMilesWorst = if (resolvedReturnMiles != null) resolvedReturnMiles else settings.returnMilesWorst
+    // Best/worst only differ when a multi-drop return is a pure guess.
+    val guessed = roundTrip && resolvedReturnMiles == null && !singleDrop
+    val returnMilesBest = if (guessed) settings.returnMilesBest else returnMilesNormal
+    val returnMilesWorst = if (guessed) settings.returnMilesWorst else returnMilesNormal
 
     val returnMinutesNormal = (returnMilesNormal / settings.avgSpeedMph * 60).toInt()
     val returnMinutesBest = (returnMilesBest / settings.avgSpeedMph * 60).toInt()
     val returnMinutesWorst = (returnMilesWorst / settings.avgSpeedMph * 60).toInt()
 
-    // ── Forward miles (round-trip or fixed-return) ────────────────────────────────────────
-    // For 1 drop-off symmetric path: calibration multiplier. For 2+ drop-offs: forward + return.
+    // ── Miles ─────────────────────────────────────────────────────────────────────────────
     val forwardMiles = sparkMiles
-    val realMiles: Double = when {
-        !roundTrip -> sparkMiles
-        dropOffs <= 1 -> {
-            val multiplier = if (calibration.hasData) calibration.milesMultiplier else 2.0
-            sparkMiles * multiplier
-        }
-        else -> sparkMiles + returnMilesNormal
-    }
-    val realMilesBest = if (dropOffs <= 1) realMiles else sparkMiles + returnMilesBest
-    val realMilesWorst = if (dropOffs <= 1) realMiles else sparkMiles + returnMilesWorst
+    val realMiles = sparkMiles + returnMilesNormal
+    val realMilesBest = sparkMiles + returnMilesBest
+    val realMilesWorst = sparkMiles + returnMilesWorst
 
     // ── Estimated minutes ─────────────────────────────────────────────────────────────────
     val baseMinutes = (sparkMinutes + extraMinutes).coerceAtLeast(1)

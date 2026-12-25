@@ -98,8 +98,8 @@ class ScoringTest {
         val tuned = settings.copy(acceptProfitPerHour = 18.0, maybeProfitPerHour = 12.0)
         // Short high-pay Shopping offer: ~$17.79/hr profit — between maybePph=12 and acceptPph=18.
         // realMiles = 5×2 = 10 (single drop-off symmetric), cost = 7.25, profit = 12.75,
-        // estimatedMinutes = 25 + 18 = 43, hours ≈ 0.717, pph ≈ 17.79.
-        val input = OfferInput(pay = 20.0, stops = 2, sparkMiles = 5.0, sparkMinutes = 25, orderType = "Shopping")
+        // estimatedMinutes = 34 + 9 (5 mi back) = 43, hours ≈ 0.717, pph ≈ 17.79.
+        val input = OfferInput(pay = 20.0, stops = 2, sparkMiles = 5.0, sparkMinutes = 34, orderType = "Shopping")
         val m = input.metrics(tuned)
         val result = scoreOffer(input, m, tuned)
 

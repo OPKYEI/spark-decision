@@ -12,8 +12,7 @@ import com.sparkdecision.app.MainActivity
 import com.sparkdecision.app.R
 import com.sparkdecision.app.data.PendingOfferStart
 import com.sparkdecision.app.domain.Decision
-import com.sparkdecision.app.domain.OfferMetrics
-import com.sparkdecision.app.domain.ScoreResult
+import com.sparkdecision.app.domain.live.RankedLiveOffer
 import com.sparkdecision.app.ocr.ParsedOffer
 import com.sparkdecision.app.ui.Format
 
@@ -56,51 +55,37 @@ object OfferNotifier {
         mgr.createNotificationChannel(channel)
     }
 
+    private const val VERDICT_NOTIF_ID = 0x5DF300
+    private const val MAX_LINES = 5
+
+    /** One notification ranking every offer currently known, best first. */
     fun post(
         context: Context,
-        offer: ParsedOffer,
-        metrics: OfferMetrics,
-        score: ScoreResult,
+        ranked: List<RankedLiveOffer>,
+        acceptAt: List<Double?>,
         dedupKey: String,
         captureId: Long,
         bumpChip: String? = null,
         gasOnlyMode: Boolean = false,
+        alert: Boolean = true,
     ) {
         ensureChannel(context)
+        val (offer, metrics, score) = ranked.first()
+        val pph = if (gasOnlyMode) metrics.profitPerHourGasOnly else metrics.profitPerHour
+        val more = if (ranked.size > 1) " (+${ranked.size - 1})" else ""
+        val title = buildTitle(offer.pay, score.decision, pph, gasOnlyMode) + more
 
-        // v4.1 copy standard: every dollar figure carries a label saying what it measures.
-        // Title leads with profit/hr — the decision metric — so the driver can decide from
-        // the heads-up alone. In gasOnlyMode, gas-only profit leads with a label.
-        val pphForTitle = if (gasOnlyMode) metrics.profitPerHourGasOnly else metrics.profitPerHour
-        val title = buildTitle(offer.pay, score.decision, pphForTitle, gasOnlyMode)
-
-        // Miles line: forward + return shown separately, return labeled with its source.
-        val returnLabel = if (metrics.returnSource == "default") "est." else "measured"
-        val routeText = listOfNotNull(
-            offer.miles?.let { "%.1f mi + ~%.0f mi back ($returnLabel)".format(it, metrics.returnMiles) },
-            "~${metrics.estimatedMinutes} min real",
-            // v3.19: display drop-offs, not Spark's raw "stops" count. Spark includes
-            // the Walmart pickup as stop #1 so its number is one higher than the actual
-            // delivery count, which confused users comparing our notification text to
-            // Spark's UI.
-            offer.stops?.let {
-                val drops = (it - 1).coerceAtLeast(1)
-                if (drops == 1) "1 drop-off" else "$drops drop-offs"
-            },
-            offer.orderType?.takeIf { it.isNotBlank() },
+        val lines = ranked.take(MAX_LINES).mapIndexed { i, r -> line(i + 1, r, acceptAt[i], gasOnlyMode) }
+        val returnLabel = when (metrics.returnSource) {
+            "default" -> "est."
+            else -> metrics.returnSource
+        }
+        val detail = listOfNotNull(
+            "Top: ~${metrics.estimatedMinutes} min, ~%.0f mi back ($returnLabel)".format(metrics.returnMiles),
+            offer.destinationArea,
+            bumpChip,
         ).joinToString(" · ")
-
-        val metricsLine =
-            "Profit ${Format.money(metrics.conservativeProfit)} after car costs · " +
-                "(${Format.money(metrics.payPerHour)}/hr gross before costs)"
-
-        // Verdict line (score.reason) always carries: profit/hr, the word "profit", the
-        // user's threshold from Settings, and the action. Title renders above bigText, so
-        // the expanded view reads: verdict+pay+profit/hr, route, labeled money line, verdict.
-        // The bump chip (Section E) rides on the verdict line — negotiating info at decision
-        // time.
-        val verdictLine = if (bumpChip != null) "${score.reason} · $bumpChip" else score.reason
-        val expanded = "$routeText\n$metricsLine\n$verdictLine"
+        val expanded = (lines + detail).joinToString("\n")
 
         val tapIntent = Intent(context, MainActivity::class.java).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
@@ -125,7 +110,7 @@ object OfferNotifier {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 
-        val notifId = notificationIdFor(dedupKey)
+        val notifId = VERDICT_NOTIF_ID
         val dismissIntent = Intent(context, NotificationActionReceiver::class.java).apply {
             action = NotificationActionReceiver.ACTION_DISMISS
             putExtra(NotificationActionReceiver.EXTRA_NOTIF_ID, notifId)
@@ -143,7 +128,7 @@ object OfferNotifier {
             .setColor(decisionColor(score.decision))
             .setColorized(true)
             .setContentTitle(title)
-            .setContentText("$routeText · $metricsLine")
+            .setContentText(lines.first())
             .setStyle(NotificationCompat.BigTextStyle().bigText(expanded))
             .setCategory(NotificationCompat.CATEGORY_RECOMMENDATION)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
@@ -151,7 +136,8 @@ object OfferNotifier {
             .setAutoCancel(true)
             .setContentIntent(pi)
             .addAction(0, "Got it", dismissPi)
-            .setOnlyAlertOnce(false)
+            // Buzz for a new offer only, not when an existing list is re-read.
+            .setOnlyAlertOnce(!alert)
             // Safety net: auto-dismiss after 60s so the user never acts on a stale verdict.
             .setTimeoutAfter(NOTIFICATION_TIMEOUT_MS)
             .build()
@@ -164,12 +150,21 @@ object OfferNotifier {
         }
     }
 
-    fun cancelForKey(context: Context, dedupKey: String) {
-        context.getSystemService(NotificationManager::class.java).cancel(notificationIdFor(dedupKey))
+    fun cancelVerdict(context: Context) {
+        context.getSystemService(NotificationManager::class.java).cancel(VERDICT_NOTIF_ID)
     }
 
-    private fun notificationIdFor(dedupKey: String): Int =
-        dedupKey.hashCode() and 0x7FFFFFFF
+    private fun line(rank: Int, r: RankedLiveOffer, acceptAt: Double?, gasOnly: Boolean): String {
+        val pph = if (gasOnly) r.metrics.profitPerHourGasOnly else r.metrics.profitPerHour
+        val drops = r.offer.stops?.let { (it - 1).coerceAtLeast(1) }
+        return listOfNotNull(
+            "$rank. ${r.score.decision.label()} ${Format.money(r.offer.pay ?: 0.0)}",
+            "\$%.0f/hr".format(pph),
+            r.offer.miles?.let { "%.0f mi".format(it) },
+            drops?.let { "$it drop${if (it == 1) "" else "s"}" },
+            acceptAt?.let { "yes at ${Format.money(it)}" },
+        ).joinToString(" · ")
+    }
 
     /**
      * v3.17: trip-start reminder. Fired by the post-accept-screen auto-detector after the
