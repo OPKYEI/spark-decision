@@ -25,7 +25,7 @@ class OfferMetricsTest {
     fun shoppingAddsOnlyReturnTimeNoShopTimeDoubleCount() {
         // Spark's card time for Shopping already includes shop + delivery. Only the return
         // drive may be added on top.
-        val input = OfferInput(
+        val input = OfferInput(resolvedReturnMiles = 10.0, 
             pay = 26.85, stops = 6, sparkMiles = 13.0, sparkMinutes = 50,
             orderType = "Shopping",
         )
@@ -35,7 +35,7 @@ class OfferMetricsTest {
 
     @Test
     fun curbsideAddsOnlyReturnTime() {
-        val input = OfferInput(
+        val input = OfferInput(resolvedReturnMiles = 10.0, 
             pay = 20.0, stops = 4, sparkMiles = 10.0, sparkMinutes = 40,
             orderType = "Curbside",
         )
@@ -48,7 +48,7 @@ class OfferMetricsTest {
         // Real capture: 56.7 mi / 21 stops / 17 min shown. The card's minutes are fiction —
         // the floor (drive time at avg speed + per-drop minutes + return leg) must land the
         // estimate in the 150–200 min range.
-        val input = OfferInput(
+        val input = OfferInput(resolvedReturnMiles = 10.0, 
             pay = 79.97, stops = 21, sparkMiles = 56.7, sparkMinutes = 17,
             orderType = "",
         )
@@ -72,7 +72,7 @@ class OfferMetricsTest {
         assertEquals("geocoded", withGeocoded.returnSource)
 
         val unresolved = base.metrics(settings)
-        assertEquals(input.sparkMiles * settings.multiReturnShare, unresolved.returnMiles)
+        assertEquals(base.sparkMiles * settings.multiReturnShare, unresolved.returnMiles)
         assertEquals("default", unresolved.returnSource)
     }
 

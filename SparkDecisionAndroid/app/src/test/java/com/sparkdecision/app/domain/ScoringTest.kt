@@ -15,7 +15,7 @@ class ScoringTest {
     fun real24StopOfferLandsMaybeNotMinus13() {
         // The real $79.97 / 47.9 mi / 24-stop capture that v3 scored −13 (unbounded stop
         // penalty). v4 must land it as a MAYBE at ~$12–13/hr profit.
-        val input = OfferInput(
+        val input = OfferInput(resolvedReturnMiles = 10.0, 
             pay = 79.97, stops = 24, sparkMiles = 47.9, sparkMinutes = 17,
             orderType = "",
         )
@@ -34,7 +34,7 @@ class ScoringTest {
     fun subDollarPerMileWithBigProfitCanAccept() {
         // v3 hard-rejected anything under $1/mile. With the gate removed, a sub-$1/mile
         // offer with a big absolute profit and strong profit/hr must be able to ACCEPT.
-        val input = OfferInput(
+        val input = OfferInput(resolvedReturnMiles = 10.0, 
             pay = 253.40, stops = 3, sparkMiles = 256.7, sparkMinutes = 126,
             orderType = "Curbside",
         )

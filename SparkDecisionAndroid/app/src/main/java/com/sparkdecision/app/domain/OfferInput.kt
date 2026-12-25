@@ -19,7 +19,7 @@ data class OfferInput(
     val roundTrip: Boolean = true,
     /**
      * Pre-resolved return distance for this offer's destination area.
-     * null = use the default chain (geocode → DEFAULT_RETURN_DISTANCE_MILES).
+     * null = use the default chain (geocode → share of route miles).
      * Populated by the accessibility service once the area-name cache is wired up (Section 0).
      */
     val resolvedReturnMiles: Double? = null,
