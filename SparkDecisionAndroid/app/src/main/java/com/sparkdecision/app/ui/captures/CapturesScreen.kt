@@ -541,7 +541,7 @@ private fun shareCaptures(context: android.content.Context, captures: List<Captu
     val capturedAt = df.format(Date())
     val header = listOf(
         "captured_at", "decision", "pay", "miles", "minutes", "stops", "type",
-        "pay_per_mile", "pay_per_hour", "cash_after_gas", "profit_after_vehicle_cost",
+        "pay_per_mile", "pay_per_hour", "cash_after_gas", "profit_after_vehicle_cost", "card_text",
     ).joinToString(",")
 
     val rows = captures.joinToString("\n") { c ->
@@ -557,6 +557,8 @@ private fun shareCaptures(context: android.content.Context, captures: List<Captu
             "%.2f".format(c.payPerHour),
             "%.2f".format(c.cashAfterGas),
             "%.2f".format(c.profitAfterVehicleCost),
+            // What Spark actually showed, to check for destination towns. One line per row.
+            csvEscape(c.rawText.replace(Regex("\\s*[\r\n]+\\s*"), " | ")),
         ).joinToString(",")
     }
 
