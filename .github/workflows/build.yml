@@ -2,7 +2,7 @@ name: Build debug APK
 
 on:
   push:
-    branches: [main]
+    branches: [ main, v5-capture-and-math ]
   workflow_dispatch:
 
 jobs:
