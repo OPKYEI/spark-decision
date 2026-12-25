@@ -53,9 +53,6 @@ data class OfferMetrics(
 
 // ── Constants ────────────────────────────────────────────────────────────────────────────
 
-/** Legacy fallback — only used when neither cache nor geocode produces a value. */
-internal const val DEFAULT_RETURN_DISTANCE_MILES = 10.0
-
 /**
  * v4 time model.
  *
@@ -92,12 +89,15 @@ fun OfferInput.metrics(
         resolvedReturnMiles != null -> { returnMilesNormal = resolvedReturnMiles; returnSource = resolvedReturnSource }
         calibratedReturn != null -> { returnMilesNormal = calibratedReturn; returnSource = "calibrated" }
         singleDrop -> { returnMilesNormal = sparkMiles; returnSource = "default" }
-        else -> { returnMilesNormal = settings.returnMilesNormal; returnSource = "default" }
+        else -> {
+            returnMilesNormal = sparkMiles * (calibration.multiReturnShare ?: settings.multiReturnShare)
+            returnSource = if (calibration.multiReturnShare != null) "learned" else "default"
+        }
     }
     // Best/worst only differ when a multi-drop return is a pure guess.
-    val guessed = roundTrip && resolvedReturnMiles == null && !singleDrop
-    val returnMilesBest = if (guessed) settings.returnMilesBest else returnMilesNormal
-    val returnMilesWorst = if (guessed) settings.returnMilesWorst else returnMilesNormal
+    val guessed = returnSource == "default" && !singleDrop
+    val returnMilesBest = if (guessed) sparkMiles * 0.4 else returnMilesNormal
+    val returnMilesWorst = if (guessed) sparkMiles else returnMilesNormal
 
     val returnMinutesNormal = (returnMilesNormal / settings.avgSpeedMph * 60).toInt()
     val returnMinutesBest = (returnMilesBest / settings.avgSpeedMph * 60).toInt()

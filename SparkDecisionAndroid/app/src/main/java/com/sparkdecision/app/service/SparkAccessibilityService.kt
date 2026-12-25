@@ -243,8 +243,17 @@ class SparkAccessibilityService : AccessibilityService() {
             }
         }
 
+        // An ACCEPT resting on a guessed drive back that fails if it is the full route back.
+        val shaky = cmd.ranked.map { r ->
+            r.score.decision == Decision.ACCEPT && r.metrics.returnSource != "measured" &&
+                (r.offer.stops ?: 1) > 2 && r.offer.destinationArea == null &&
+                inputFor(r.offer, settings, ResolvedReturn(r.offer.miles ?: 0.0, "worst")).let {
+                    scoreOffer(it, it.metrics(settings, calibration), settings).decision != Decision.ACCEPT
+                }
+        }
+
         OfferNotifier.post(
-            ctx, cmd.ranked, targets, bestKey, rows.first().second, bumpChip,
+            ctx, cmd.ranked, targets, shaky, bestKey, rows.first().second, bumpChip,
             gasOnlyMode = settings.gasOnlyMode, alert = hasNewOffer,
         )
     }

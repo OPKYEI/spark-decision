@@ -31,12 +31,11 @@ data class Settings(
     val storeLongitude: Double = -74.9896,
     /** Multiplier converting straight-line geocoded distance to road distance. */
     val ruralRoadFactor: Double = 1.3,
-    /** Best-case return leg shown when no cached/geocoded value is available. */
-    val returnMilesBest: Double = 5.0,
-    /** Normal-case return leg (default fallback when no cache/geocode). */
-    val returnMilesNormal: Double = 10.0,
-    /** Worst-case return leg for scenario display. */
-    val returnMilesWorst: Double = 15.0,
+    /**
+     * Multi-drop drive back (last customer → store) as a share of the card's route miles,
+     * used when the destination is unknown. It cannot exceed the route itself (1.0).
+     */
+    val multiReturnShare: Double = 0.75,
 
     // ── v4 Scoring thresholds (all tunable — rural Potsdam defaults) ──────────────────────
     /** Minimum profit/hour for ACCEPT. */

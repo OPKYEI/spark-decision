@@ -63,6 +63,7 @@ object OfferNotifier {
         context: Context,
         ranked: List<RankedLiveOffer>,
         acceptAt: List<Double?>,
+        shaky: List<Boolean>,
         dedupKey: String,
         captureId: Long,
         bumpChip: String? = null,
@@ -75,7 +76,7 @@ object OfferNotifier {
         val more = if (ranked.size > 1) " (+${ranked.size - 1})" else ""
         val title = buildTitle(offer.pay, score.decision, pph, gasOnlyMode) + more
 
-        val lines = ranked.take(MAX_LINES).mapIndexed { i, r -> line(i + 1, r, acceptAt[i], gasOnlyMode) }
+        val lines = ranked.take(MAX_LINES).mapIndexed { i, r -> line(i + 1, r, acceptAt[i], shaky[i], gasOnlyMode) }
         val returnLabel = when (metrics.returnSource) {
             "default" -> "est."
             else -> metrics.returnSource
@@ -154,7 +155,7 @@ object OfferNotifier {
         context.getSystemService(NotificationManager::class.java).cancel(VERDICT_NOTIF_ID)
     }
 
-    private fun line(rank: Int, r: RankedLiveOffer, acceptAt: Double?, gasOnly: Boolean): String {
+    private fun line(rank: Int, r: RankedLiveOffer, acceptAt: Double?, shaky: Boolean, gasOnly: Boolean): String {
         val pph = if (gasOnly) r.metrics.profitPerHourGasOnly else r.metrics.profitPerHour
         val drops = r.offer.stops?.let { (it - 1).coerceAtLeast(1) }
         return listOfNotNull(
@@ -163,6 +164,7 @@ object OfferNotifier {
             r.offer.miles?.let { "%.0f mi".format(it) },
             drops?.let { "$it drop${if (it == 1) "" else "s"}" },
             acceptAt?.let { "yes at ${Format.money(it)}" },
+            "only if it ends close".takeIf { shaky },
         ).joinToString(" · ")
     }
 

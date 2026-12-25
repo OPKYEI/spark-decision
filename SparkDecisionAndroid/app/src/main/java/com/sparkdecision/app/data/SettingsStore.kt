@@ -32,9 +32,7 @@ class SettingsStore(context: Context) {
             putFloat(KEY_STORE_LAT, next.storeLatitude.toFloat())
             putFloat(KEY_STORE_LON, next.storeLongitude.toFloat())
             putFloat(KEY_ROAD_FACTOR, next.ruralRoadFactor.toFloat())
-            putFloat(KEY_RETURN_BEST, next.returnMilesBest.toFloat())
-            putFloat(KEY_RETURN_NORMAL, next.returnMilesNormal.toFloat())
-            putFloat(KEY_RETURN_WORST, next.returnMilesWorst.toFloat())
+            putFloat(KEY_RETURN_SHARE, next.multiReturnShare.toFloat())
             // v4 scoring thresholds
             putFloat(KEY_ACCEPT_PPH, next.acceptProfitPerHour.toFloat())
             putFloat(KEY_MAYBE_PPH, next.maybeProfitPerHour.toFloat())
@@ -75,9 +73,7 @@ class SettingsStore(context: Context) {
             storeLatitude = prefs.getFloat(KEY_STORE_LAT, d.storeLatitude.toFloat()).toDouble(),
             storeLongitude = prefs.getFloat(KEY_STORE_LON, d.storeLongitude.toFloat()).toDouble(),
             ruralRoadFactor = prefs.getFloat(KEY_ROAD_FACTOR, d.ruralRoadFactor.toFloat()).toDouble(),
-            returnMilesBest = prefs.getFloat(KEY_RETURN_BEST, d.returnMilesBest.toFloat()).toDouble(),
-            returnMilesNormal = prefs.getFloat(KEY_RETURN_NORMAL, d.returnMilesNormal.toFloat()).toDouble(),
-            returnMilesWorst = prefs.getFloat(KEY_RETURN_WORST, d.returnMilesWorst.toFloat()).toDouble(),
+            multiReturnShare = prefs.getFloat(KEY_RETURN_SHARE, d.multiReturnShare.toFloat()).toDouble(),
             acceptProfitPerHour = prefs.getFloat(KEY_ACCEPT_PPH, d.acceptProfitPerHour.toFloat()).toDouble(),
             maybeProfitPerHour = prefs.getFloat(KEY_MAYBE_PPH, d.maybeProfitPerHour.toFloat()).toDouble(),
             minAbsoluteProfitAccept = prefs.getFloat(KEY_MIN_PROFIT, d.minAbsoluteProfitAccept.toFloat()).toDouble(),
@@ -114,9 +110,7 @@ class SettingsStore(context: Context) {
         private const val KEY_STORE_LAT = "store_latitude"
         private const val KEY_STORE_LON = "store_longitude"
         private const val KEY_ROAD_FACTOR = "rural_road_factor"
-        private const val KEY_RETURN_BEST = "return_miles_best"
-        private const val KEY_RETURN_NORMAL = "return_miles_normal"
-        private const val KEY_RETURN_WORST = "return_miles_worst"
+        private const val KEY_RETURN_SHARE = "multi_return_share"
         private const val KEY_ACCEPT_PPH = "accept_profit_per_hour"
         private const val KEY_MAYBE_PPH = "maybe_profit_per_hour"
         private const val KEY_MIN_PROFIT = "min_absolute_profit_accept"

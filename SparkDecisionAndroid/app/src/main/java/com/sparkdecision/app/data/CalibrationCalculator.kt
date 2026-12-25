@@ -36,7 +36,16 @@ object CalibrationCalculator {
         }
 
         val sample = minOf(milesSamples.size, minutesSamples.size)
-        if (sample < Calibration.MIN_TRIPS) return Calibration.NONE
+        // Return share needs far fewer trips than the other two figures, so it stands alone.
+        val shares = trips.mapNotNull { t ->
+            if (t.stops <= 2 || t.shownMiles <= 0) return@mapNotNull null
+            val back = t.measuredReturnMiles ?: t.actualMiles?.let { it - t.shownMiles }
+                ?: return@mapNotNull null
+            (back / t.shownMiles).takeIf { back >= 0.5 && it <= 1.2 }
+        }
+        val share = if (shares.size >= Calibration.MIN_MULTI_TRIPS) shares.median() else null
+
+        if (sample < Calibration.MIN_TRIPS) return Calibration.NONE.copy(multiReturnShare = share)
 
         val multiplier = milesSamples.median()
         val avgExtra = minutesSamples.median().coerceAtLeast(0.0).toInt()
@@ -44,6 +53,7 @@ object CalibrationCalculator {
             milesMultiplier = multiplier,
             extraMinutes = avgExtra,
             sampleSize = sample,
+            multiReturnShare = share,
         )
     }
 

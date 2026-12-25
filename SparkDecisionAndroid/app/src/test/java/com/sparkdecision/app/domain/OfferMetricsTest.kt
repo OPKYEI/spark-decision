@@ -18,8 +18,8 @@ class OfferMetricsTest {
 
     private val settings = Settings.DEFAULT
 
-    // Default settings: avgSpeedMph=32, returnMilesNormal=10 → return leg = 18 min.
-    private val returnMinutes = (settings.returnMilesNormal / settings.avgSpeedMph * 60).toInt()
+    // Default settings: avgSpeedMph=32, the 10 mi multi-drop tests below use a 10 mi return.
+    private val returnMinutes = (10.0 / settings.avgSpeedMph * 60).toInt()
 
     @Test
     fun shoppingAddsOnlyReturnTimeNoShopTimeDoubleCount() {
@@ -72,7 +72,7 @@ class OfferMetricsTest {
         assertEquals("geocoded", withGeocoded.returnSource)
 
         val unresolved = base.metrics(settings)
-        assertEquals(settings.returnMilesNormal, unresolved.returnMiles)
+        assertEquals(input.sparkMiles * settings.multiReturnShare, unresolved.returnMiles)
         assertEquals("default", unresolved.returnSource)
     }
 

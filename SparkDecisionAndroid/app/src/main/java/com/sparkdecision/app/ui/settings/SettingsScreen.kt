@@ -103,14 +103,8 @@ fun SettingsScreen(contentPadding: PaddingValues) {
     var roadFactor by remember(settings.ruralRoadFactor) {
         mutableStateOf(Format.number(settings.ruralRoadFactor, 2))
     }
-    var retBest by remember(settings.returnMilesBest) {
-        mutableStateOf(Format.number(settings.returnMilesBest, 1))
-    }
-    var retNormal by remember(settings.returnMilesNormal) {
-        mutableStateOf(Format.number(settings.returnMilesNormal, 1))
-    }
-    var retWorst by remember(settings.returnMilesWorst) {
-        mutableStateOf(Format.number(settings.returnMilesWorst, 1))
+    var retShare by remember(settings.multiReturnShare) {
+        mutableStateOf(Format.number(settings.multiReturnShare * 100, 0))
     }
 
     val calibration by CalibrationStore.state.collectAsStateWithLifecycle()
@@ -379,39 +373,15 @@ fun SettingsScreen(contentPadding: PaddingValues) {
                         it.toDoubleOrNull()?.let { v -> commit { s -> s.copy(ruralRoadFactor = v) } }
                     },
                 )
-                Text(
-                    "Default scenario range (shown when no measured or geocoded value is available)",
-                    style = MaterialTheme.typography.labelLarge,
+                LabeledNumberField(
+                    label = "Multi-drop drive back, % of route miles (100 = same way back)",
+                    value = retShare,
+                    onValueChange = {
+                        retShare = it
+                        it.toDoubleOrNull()?.takeIf { v -> v in 0.0..100.0 }
+                            ?.let { v -> commit { s -> s.copy(multiReturnShare = v / 100) } }
+                    },
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    LabeledNumberField(
-                        label = "Best (mi)",
-                        value = retBest,
-                        modifier = Modifier.weight(1f),
-                        onValueChange = {
-                            retBest = it
-                            it.toDoubleOrNull()?.let { v -> commit { s -> s.copy(returnMilesBest = v) } }
-                        },
-                    )
-                    LabeledNumberField(
-                        label = "Normal (mi)",
-                        value = retNormal,
-                        modifier = Modifier.weight(1f),
-                        onValueChange = {
-                            retNormal = it
-                            it.toDoubleOrNull()?.let { v -> commit { s -> s.copy(returnMilesNormal = v) } }
-                        },
-                    )
-                    LabeledNumberField(
-                        label = "Worst (mi)",
-                        value = retWorst,
-                        modifier = Modifier.weight(1f),
-                        onValueChange = {
-                            retWorst = it
-                            it.toDoubleOrNull()?.let { v -> commit { s -> s.copy(returnMilesWorst = v) } }
-                        },
-                    )
-                }
             }
         }
 
