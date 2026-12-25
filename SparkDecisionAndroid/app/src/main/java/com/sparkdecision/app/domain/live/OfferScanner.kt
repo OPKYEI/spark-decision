@@ -1,5 +1,6 @@
 package com.sparkdecision.app.domain.live
 
+import com.sparkdecision.app.ocr.CardMinutes
 import com.sparkdecision.app.ocr.ParsedOffer
 
 /** Plain copy of one accessibility node, so card parsing runs (and is tested) on the JVM. */
@@ -27,7 +28,6 @@ object OfferScanner {
     private val PAY = Regex("""\$\s*(\d{1,3}(?:[.,]\d{1,2})?)""")
     private val STOPS = Regex("""(\d+)\s*stops?\b""", RegexOption.IGNORE_CASE)
     private val MILES = Regex("""(\d+(?:\.\d+)?)\s*mi(?:les)?\b""", RegexOption.IGNORE_CASE)
-    private val MINUTES = Regex("""(\d+)\s*min(?:ute)?s?\b""", RegexOption.IGNORE_CASE)
     private val ACCEPT = Regex("""\baccept\b""", RegexOption.IGNORE_CASE)
     private val STORE_LINE = Regex("walmart|supercenter|pick ?up|store", RegexOption.IGNORE_CASE)
     private val ORDER_TYPES = listOf("Express Shopping", "Shopping", "Curbside", "Express", "Delivery")
@@ -93,7 +93,7 @@ object OfferScanner {
         val pay = PAY.find(raw)?.groupValues?.get(1)?.replace(",", ".")?.toDoubleOrNull()
             ?.takeIf { it > 0 } ?: return null
         val miles = MILES.find(raw)?.groupValues?.get(1)?.toDoubleOrNull()?.takeIf { it > 0 }
-        val minutes = MINUTES.find(raw)?.groupValues?.get(1)?.toIntOrNull()?.takeIf { it > 0 }
+        val minutes = CardMinutes.find(raw)?.takeIf { it > 0 }
         if (miles == null && minutes == null) return null
         return ParsedOffer(
             pay = pay,

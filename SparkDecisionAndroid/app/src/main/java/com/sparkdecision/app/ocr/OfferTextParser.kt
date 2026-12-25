@@ -13,7 +13,6 @@ object OfferTextParser {
     private val PAY = Regex("""\$\s*(\d{1,3}(?:[.,]\d{1,2})?)""")
     private val STOPS = Regex("""(\d+)\s*stops?""", RegexOption.IGNORE_CASE)
     private val MILES = Regex("""(\d+(?:\.\d+)?)\s*mi(?:les)?\b""", RegexOption.IGNORE_CASE)
-    private val MINUTES = Regex("""(\d+)\s*min(?:ute)?s?\b""", RegexOption.IGNORE_CASE)
 
     // Order-type tokens to look for, longest-first so "Express Shopping" matches before "Shopping".
     private val ORDER_TYPES = listOf(
@@ -68,7 +67,7 @@ object OfferTextParser {
         val pay = PAY.find(raw)?.groupValues?.get(1)?.replace(",", ".")?.toDoubleOrNull()
         val stops = STOPS.find(raw)?.groupValues?.get(1)?.toIntOrNull()
         val miles = MILES.find(raw)?.groupValues?.get(1)?.toDoubleOrNull()
-        val minutes = MINUTES.find(raw)?.groupValues?.get(1)?.toIntOrNull()
+        val minutes = CardMinutes.find(raw)
         val orderType = ORDER_TYPES.firstOrNull { raw.contains(it, ignoreCase = true) }
 
         // Only treat this band as a card if at least one Spark-specific signal is present —
